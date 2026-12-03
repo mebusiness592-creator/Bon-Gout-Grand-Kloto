@@ -14,8 +14,9 @@ const productBase = z.object({
   available: z.boolean().optional(),
   featured: z.boolean().optional(),
   format: z.string().trim().max(80).optional(),
-  quantityEnabled: z.boolean().optional(),
-  quantityUnit: z.string().trim().max(30).optional(),
+  allowMultipleVariants: z.boolean().optional(),
+  requireMandatoryExtra: z.boolean().optional(),
+  composedDishes: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(2).max(100), description: z.string().trim().max(600).optional(), image: z.union([z.literal(""), url]).optional(), price: z.number().int().min(1).max(100_000_000), components: z.array(z.string().trim().min(1).max(100)).max(20) })).max(20).optional(),
   stock: z.number().int().min(0).nullable().optional(),
   variants: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1).max(60), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional() })).max(12).optional(),
   videos: z.array(url).max(4).optional(),
@@ -24,7 +25,7 @@ const productBase = z.object({
     items: z.array(z.object({
       id: z.string().min(1).max(40), label: z.string().trim().min(1).max(80), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional(),
       priceMin: z.number().int().min(0).max(100_000_000).nullable().optional(), priceMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
-      free: z.boolean().optional(),
+      free: z.boolean().optional(), requiredForOrder: z.boolean().optional(),
     })).min(1).max(40),
   })).max(10).optional(),
   mealTime: z.enum(["matin", "midi", "soir"]).nullable().optional(),
@@ -73,7 +74,7 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
     }
     if (Array.isArray(doc.variants)) doc.variants = (doc.variants as { id: string; label: string; image?: string; description?: string }[]).map((v) => ({ id: v.id, label: v.label, image: v.image || "", description: v.description || "" }));
     if (Array.isArray(doc.optionGroups)) {
-      type Item = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean };
+      type Item = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean; requiredForOrder?: boolean };
       const groups = doc.optionGroups as { id: string; label: string; role?: "variant" | "sauce" | "extra"; required?: boolean; multiple?: boolean; items: Item[] }[];
       for (const g of groups) for (const it of g.items) {
         let min = typeof it.priceMin === "number" ? it.priceMin : null;
@@ -96,13 +97,28 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
           if (typeof item.priceMax === "number" && item.priceMax < item.priceMin) return { error: `« ${item.label} » : le prix maximum doit être supérieur ou égal au prix minimum.` };
         }
       }
-      doc.optionGroups = groups.map((g) => ({ id: g.id, label: g.label, ...(g.role ? { role: g.role } : {}), required: Boolean(g.required), multiple: g.role === "variant" ? false : Boolean(g.multiple), items: g.items }));
+      if (doc.requireMandatoryExtra === true && !groups.some((g) => g.role === "extra" && g.items.some((it) => it.requiredForOrder === true))) {
+        return { error: "Activez au moins un accompagnement obligatoire dans le formulaire du plat." };
+      }
+      doc.optionGroups = groups.map((g) => ({ id: g.id, label: g.label, ...(g.role ? { role: g.role } : {}), required: Boolean(g.required), multiple: g.role === "variant" ? doc.allowMultipleVariants !== false : Boolean(g.multiple), items: g.items }));
       doc.variants = []; // l'ancien système de variantes est remplacé par les groupes d'accompagnements
       if (variantGroups.length > 0) {
         // Dès qu'il existe des variantes actives, le prix du plat parent est neutralisé.
         doc.price = 0;
         doc.priceMax = null;
         doc.promoPrice = null;
+      }
+    }
+    if (Array.isArray(doc.composedDishes)) {
+      const presets = doc.composedDishes as { id: string; name: string; description?: string; image?: string; price: number; components: string[] }[];
+      const ids = new Set<string>();
+      for (const preset of presets) {
+        if (ids.has(preset.id)) return { error: "Deux plats déjà composés possèdent le même identifiant." };
+        ids.add(preset.id);
+        preset.components = preset.components.map((x) => x.trim()).filter(Boolean);
+        if (!preset.components.length) return { error: `Ajoutez au moins un élément à la composition « ${preset.name} ».` };
+        preset.description = preset.description || "";
+        preset.image = preset.image || "";
       }
     }
     if ("categoryId" in doc) {

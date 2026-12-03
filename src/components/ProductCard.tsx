@@ -13,7 +13,8 @@ export function ProductCard({ p, slideshow = false }: { p: Product; slideshow?: 
   const href = (p.section === "restaurant" ? "/menu/" : "/produits/") + p._id;
   const out = !p.available || (typeof p.stock === "number" && p.stock <= 0);
   const hasVariants = groupsOf(p).some((g) => g.role === "variant" && g.items.length > 0);
-  const needsChoice = isRange(p) || groupsOf(p).length > 0;
+  const needsChoice = isRange(p) || groupsOf(p).length > 0 || Boolean(p.composedDishes?.length);
+  const composedMin = p.composedDishes?.length ? Math.min(...p.composedDishes.map((d) => d.price)) : null;
   return (
     <article className="card">
       {animate ? (
@@ -32,7 +33,7 @@ export function ProductCard({ p, slideshow = false }: { p: Product; slideshow?: 
         <h3><Link href={href}>{p.name}</Link></h3>
         {p.format && <span className="pill">{p.format}</span>}
         {p.description && <p className="muted clamp">{p.description}</p>}
-        <div className="price-row"><strong>{hasVariants ? "Prix selon variante" : priceLabel(p)}</strong>{!hasVariants && isPromo(p) && <s>{fcfa(p.price)}</s>}</div>
+        <div className="price-row"><strong>{p.composedDishes?.length ? `Recettes dès ${fcfa(composedMin as number)}` : hasVariants ? "Prix selon variante" : priceLabel(p)}</strong>{!p.composedDishes?.length && !hasVariants && isPromo(p) && <s>{fcfa(p.price)}</s>}</div>
         <span className={out ? "badge off" : "badge ok"}>{out ? "Indisponible" : "Disponible"}</span>
         {out ? <AddToCart id={p._id} name={p.name} price={effectivePrice(p)} section={p.section} available={false} />
           : needsChoice ? <Link href={href} className="btn btn-primary">Choisir &amp; commander</Link>

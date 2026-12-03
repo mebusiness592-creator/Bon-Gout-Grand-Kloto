@@ -21,11 +21,12 @@ const schema = z.object({
   location: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy: z.number().optional() }).nullable().optional(),
   items: z.array(z.object({
     productId: z.string().min(1),
+    composedDishId: z.string().min(1).max(40).optional(),
     unitPrice: z.number().int().min(0).max(100_000_000).optional(), quantity: z.number().int().min(1).max(30),
     options: z.array(z.object({ groupId: z.string().min(1).max(40), itemId: z.string().min(1).max(40), amount: z.number().int().min(0).max(100_000_000).optional() })).max(40).optional(),
   })).min(1).max(40),
 });
-type Line = { productId: string; unitPrice?: number; quantity: number; options?: { groupId: string; itemId: string; amount?: number }[] };
+type Line = { productId: string; composedDishId?: string; unitPrice?: number; quantity: number; options?: { groupId: string; itemId: string; amount?: number }[] };
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return json({ error: "Origine refusée." }, 403);
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     const lines = new Map<string, Line>();
     for (const it of data.items) {
-      const k = `${it.productId}|${it.unitPrice ?? ""}|${(it.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join(",")}`;
+      const k = `${it.productId}|${it.composedDishId ?? ""}|${it.unitPrice ?? ""}|${(it.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join(",")}`;
       const cur = lines.get(k);
       if (cur) cur.quantity = Math.min(30, cur.quantity + it.quantity); else lines.set(k, { ...it });
     }
@@ -57,12 +58,21 @@ export async function POST(req: NextRequest) {
     const qtyByProduct = new Map<string, number>();
     for (const l of lines.values()) {
       const p = pm.get(l.productId)!;
+      if (l.composedDishId) {
+        if ((l.options || []).length) return json({ error: "Une recette déjà composée ne peut pas recevoir d'autres options dans cette commande." }, 400);
+        const preset = Array.isArray(p.composedDishes) ? p.composedDishes.find((d: { id?: string }) => d.id === l.composedDishId) : null;
+        if (!preset || typeof preset.price !== "number" || !Array.isArray(preset.components) || !preset.components.length) return json({ error: `La recette choisie pour « ${p.name} » n'est plus disponible. Actualisez votre panier.` }, 400);
+        const composedDish = { id: preset.id, name: preset.name, description: preset.description || "", image: preset.image || "", price: preset.price, components: preset.components };
+        items.push({ productId: l.productId, composedDish, options: [], variantLabel: preset.name, name: p.name, section: p.section, quantity: l.quantity, dishAmount: preset.price, unitPrice: preset.price, image: preset.image || p.images?.[0] || p.imageUrl || null });
+        qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) || 0) + l.quantity);
+        continue;
+      }
       // Accompagnements : chaque choix est revérifié sur la base (groupes, éléments, limites de prix, obligatoire / multiple).
-      const groups = groupsOf({ optionGroups: p.optionGroups, variants: p.variants });
+      const groups = groupsOf({ optionGroups: p.optionGroups, variants: p.variants }).map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g);
       const picked = l.options || [];
       const chosen: OrderOption[] = [];
       let extras = 0;
-      let variantAmount: number | undefined; // montant de la variante choisie : il REMPLACE le prix du plat
+      let variantAmount: number | undefined; // somme des montants des variantes choisies
       for (const o of picked) {
         const g = groups.find((x) => x.id === o.groupId);
         const it = g?.items.find((x) => x.id === o.itemId);
@@ -75,7 +85,7 @@ export async function POST(req: NextRequest) {
           if (o.amount === undefined || o.amount < (it.priceMin as number) || o.amount > (it.priceMax as number)) return json({ error: `Montant invalide pour « ${it.label} » (entre ${it.priceMin} et ${it.priceMax} FCFA).` }, 400);
           amount = o.amount;
         }
-        if (g.role === "variant" && amount !== undefined) variantAmount = amount; else extras += amount ?? 0;
+        if (g.role === "variant" && amount !== undefined) variantAmount = (variantAmount || 0) + amount; else extras += amount ?? 0;
         chosen.push({
           groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(g.role ? { role: g.role } : {}),
           ...(g.role === "sauce" && amount === undefined ? { free: true } : {}), description: it.description || null, image: it.image || null,
@@ -84,8 +94,14 @@ export async function POST(req: NextRequest) {
       }
       for (const g of groups) {
         const n = chosen.filter((c) => c.groupId === g.id).length;
-        if (g.required && n === 0) return json({ error: `Choisissez : ${g.label} (« ${p.name} »).` }, 400);
+        if ((g.required || g.role === "variant") && n === 0) return json({ error: `Choisissez au moins un élément : ${g.label} (« ${p.name} »).` }, 400);
         if (!g.multiple && n > 1) return json({ error: `Un seul choix possible pour ${g.label}.` }, 400);
+      }
+      if (p.requireMandatoryExtra === true) {
+        const mandatoryIds = groups.filter((g) => g.role === "extra").flatMap((g) => g.items.filter((it) => it.requiredForOrder).map((it) => ({ groupId: g.id, itemId: it.id })));
+        if (!mandatoryIds.length || !mandatoryIds.some((m) => chosen.some((c) => c.groupId === m.groupId && c.itemId === m.itemId))) {
+          return json({ error: `Choisissez au moins un accompagnement obligatoire pour « ${p.name} ».` }, 400);
+        }
       }
       const summary = chosen.map((c) => (c.amount ? `${c.label} (${c.amount} FCFA)` : c.label)).join(" · ");
       const min = Number(p.price);
@@ -98,7 +114,7 @@ export async function POST(req: NextRequest) {
       } else unit = effectivePrice({ price: min, promoPrice: p.promoPrice });
       items.push({
         productId: l.productId, options: chosen, variantLabel: summary || null, name: p.name, section: p.section,
-        quantity: l.quantity, quantityUnit: p.quantityEnabled === true ? (typeof p.quantityUnit === "string" ? p.quantityUnit : "unité") : null, dishAmount: unit, unitPrice: unit + extras, image: p.images?.[0] || p.imageUrl || null,
+        quantity: l.quantity, dishAmount: unit, unitPrice: unit + extras, image: p.images?.[0] || p.imageUrl || null,
       });
       qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) || 0) + l.quantity);
     }

@@ -4,7 +4,7 @@ import type { Section } from "@/lib/types";
 
 export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; name: string; price: number; image?: string; section: Section; quantityUnit?: string; quantity: number };
+export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => void;
@@ -24,7 +24,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const add = useCallback((l: Omit<CartLine, "quantity" | "lineId">, qty = 1) => {
     const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
-    const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}`;
+    const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
     setLines((prev) => {
       const found = prev.find((x) => x.lineId === lineId);
       if (found) return prev.map((x) => x.lineId === lineId ? { ...x, quantity: Math.min(30, x.quantity + qty) } : x);
