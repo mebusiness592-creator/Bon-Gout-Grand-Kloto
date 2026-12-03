@@ -65,7 +65,7 @@ export function ProductOrder({ p }: { p: Product }) {
       }
     }
     const summary = options.map((o) => (o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
-    add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty);
+    add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined, quantityUnit: p.quantityEnabled ? (p.quantityUnit || "unité") : undefined }, qty);
     setDone(true); setTimeout(() => setDone(false), 1800);
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}
@@ -95,7 +95,7 @@ export function ProductOrder({ p }: { p: Product }) {
 .pd .acc-txt strong{font-size:.92rem;line-height:1.2}.pd .acc-txt small{font-size:.74rem;line-height:1.25}
 .pd .acc-txt .dsc{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}.pd .acc.on .acc-txt .dsc{-webkit-line-clamp:3}
 .pd-bar{display:grid;grid-template-columns:1fr auto;gap:.5rem .8rem;align-items:center;position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:40;background:#fff;border:1px solid var(--line);border-radius:16px;padding:.7rem .8rem;box-shadow:0 -8px 22px rgba(59,36,24,.14)}
-.pd-bar .btn{grid-column:1/-1}.pd-tot small{display:block;color:var(--muted);font-size:.76rem}.pd-tot strong{font-size:1.2rem}
+.pd-bar .btn{grid-column:1/-1}.pd-quantity{min-width:90px}.pd-quantity label{font-size:.72rem;margin:0 0 .2rem}.pd-quantity input{padding:.45rem .5rem;text-align:center}.pd-tot small{display:block;color:var(--muted);font-size:.76rem}.pd-tot strong{font-size:1.2rem}
 @media(min-width:900px){.pd{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start;gap:1.5rem}.pd-media{aspect-ratio:4/3;max-height:none;position:sticky;top:90px}.pd-bar{grid-column:2}}
 @media(min-width:1080px){.pd-bar{bottom:12px}}`;
   const longDesc = (p.description || "").length > 140;
@@ -156,8 +156,8 @@ export function ProductOrder({ p }: { p: Product }) {
       <div className="pd-bar">
         {out ? <button className="btn btn-ghost" disabled>Indisponible</button> : (
           <>
-            <div className="pd-tot"><small>Total ({qty} × {fcfa(unit)})</small><strong>{fcfa(unit * qty)}</strong></div>
-            <div className="qty"><button type="button" aria-label="Moins" onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button type="button" aria-label="Plus" onClick={() => setQty(Math.min(30, qty + 1))}>+</button></div>
+            <div className="pd-tot"><small>Total ({qty} {p.quantityEnabled ? (p.quantityUnit || "unité") : "unité(s)"} × {fcfa(unit)})</small><strong>{fcfa(unit * qty)}</strong></div>
+            <div className="pd-quantity"><label htmlFor="pd-qty">Quantité {p.quantityEnabled ? `(${p.quantityUnit || "unité"}${qty > 1 ? "s" : ""})` : ""}</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
             <button type="button" className="btn btn-primary" onClick={click}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> Ajouter au panier</>}</button>
           </>)}
       </div>

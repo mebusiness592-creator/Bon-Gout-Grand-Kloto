@@ -4,7 +4,7 @@ import type { Section } from "@/lib/types";
 
 export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; name: string; price: number; image?: string; section: Section; quantity: number };
+export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; name: string; price: number; image?: string; section: Section; quantityUnit?: string; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => void;

@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
       } else unit = effectivePrice({ price: min, promoPrice: p.promoPrice });
       items.push({
         productId: l.productId, options: chosen, variantLabel: summary || null, name: p.name, section: p.section,
-        quantity: l.quantity, dishAmount: unit, unitPrice: unit + extras, image: p.images?.[0] || p.imageUrl || null,
+        quantity: l.quantity, quantityUnit: p.quantityEnabled === true ? (typeof p.quantityUnit === "string" ? p.quantityUnit : "unité") : null, dishAmount: unit, unitPrice: unit + extras, image: p.images?.[0] || p.imageUrl || null,
       });
       qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) || 0) + l.quantity);
     }

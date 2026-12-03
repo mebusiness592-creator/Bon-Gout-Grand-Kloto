@@ -64,17 +64,17 @@ export function OrderItemBlock({ i }: { i: OrderItem }) {
     <div className="ocard">
       <div className="ocard-h">
         {i.image ? <img src={i.image} alt={i.name} /> : <div className="ph">🍽️</div>}
-        <div><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité : <strong>{i.quantity}</strong></div></div>
+        <div><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité : <strong>{i.quantity} {i.quantityUnit ? `${i.quantityUnit}${i.quantity > 1 ? "s" : ""}` : ""}</strong></div></div>
         <div style={{ textAlign: "right" }}><div className="muted" style={{ fontSize: ".75rem" }}>Total du plat</div><strong>{fcfa(i.quantity * i.unitPrice)}</strong></div>
       </div>
       <div className="ocard-b">
         <div className="osec"><h5>Plat</h5>
-          <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{variants.length ? <>Variante : <strong>{variants.map((v) => v.label).join(", ")}</strong></> : <>Montant du plat</>}{variants[0]?.description && <small>{variants[0].description}</small>}</span><span className="tagpaid">{fcfa(dish)} {i.quantity > 1 ? "/ unité" : ""}</span></div></div>
+          <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{variants.length ? <>Variante : <strong>{variants.map((v) => v.label).join(", ")}</strong></> : <>Montant du plat</>}{variants[0]?.description && <small>{variants[0].description}</small>}</span><span className="tagpaid">{fcfa(dish)} {i.quantity > 1 ? `/ ${i.quantityUnit || "unité"}` : ""}</span></div></div>
         {sauces.length > 0 && <div className="osec"><h5>Sauces</h5>{sauces.map((o, k) => <Row key={k} o={o} />)}</div>}
         {extras.length > 0 && <div className="osec"><h5>Viandes, poissons et accompagnements</h5>{extras.map((o, k) => <Row key={k} o={o} />)}</div>}
         {groupsOther.map((g) => <div className="osec" key={g}><h5>{g}</h5>{others.filter((o) => o.groupLabel === g).map((o, k) => <Row key={k} o={o} />)}</div>)}
         {!opts.length && i.variantLabel && <div className="osec"><h5>Choix du client</h5><div>{i.variantLabel}</div></div>}
-        {i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix par unité : {fcfa(i.unitPrice)} × {i.quantity}</div>}
+        {i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix par {i.quantityUnit || "unité"} : {fcfa(i.unitPrice)} × {i.quantity}</div>}
       </div>
     </div>
   );

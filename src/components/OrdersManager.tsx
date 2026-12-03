@@ -83,6 +83,7 @@ export function OrdersManager({ orders, mode, canDelete = false }: { orders: Ord
           </tbody></table></div>
         {current ? (
           <div className="panel">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".5rem", marginBottom: ".7rem" }}><strong>Détail de la commande</strong><button type="button" className="btn btn-light btn-sm" onClick={() => setSel(null)}>Fermer le détail ✕</button></div>
             <OrderBlocks order={current} badges={<div><StatusBadge kind="order" value={current.status} /><StatusBadge kind="payment" value={current.paymentStatus} /><StatusBadge kind="delivery" value={current.deliveryStatus} /></div>} />
             {loc && (mode !== "orders") && <>
               <iframe className="map" title="Carte" loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?bbox=${loc.longitude - 0.01}%2C${loc.latitude - 0.01}%2C${loc.longitude + 0.01}%2C${loc.latitude + 0.01}&layer=mapnik&marker=${loc.latitude}%2C${loc.longitude}`} />

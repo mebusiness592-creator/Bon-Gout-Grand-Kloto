@@ -15,7 +15,7 @@ type Form = {
   main: string; gallery: string[]; videos: string[];
   variants: OptionItem[]; sauces: OptionItem[]; extras: OptionItem[]; others: OptionGroup[];
   vReq: boolean; sMulti: boolean; sReq: boolean; eMulti: boolean; eReq: boolean;
-  mealTime: string; available: boolean; featured: boolean;
+  mealTime: string; available: boolean; featured: boolean; quantityEnabled: boolean; quantityUnit: string;
 };
 const newId = () => Math.random().toString(36).slice(2, 10);
 const blank = (mode: Mode): OptionItem => ({ id: newId(), label: "", description: "", image: "", priceMin: null, priceMax: null, ...(mode === "sauce" ? { free: true } : {}) });
@@ -40,6 +40,7 @@ function toForm(item?: Product): Form {
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     mealTime: item?.mealTime || "", available: item ? item.available !== false : true, featured: Boolean(item?.featured),
+    quantityEnabled: item?.quantityEnabled !== false, quantityUnit: item?.quantityUnit || "boule",
   };
 }
 
@@ -127,6 +128,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
 
   function check(x: Form): string {
     if (x.name.trim().length < 2) return "Indiquez le nom du plat.";
+    if (x.quantityEnabled && !x.quantityUnit.trim()) return "Indiquez l’unité du plat (ex. : boule).";
     const mn = num(x.priceMin), mx = num(x.priceMax);
     if (!x.variants.length) {
       if (mn === null) return "Indiquez le prix minimum du plat.";
@@ -159,6 +161,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
       promoPrice: f.variants.length ? null : num(f.promoPrice),
       images: [f.main, ...f.gallery].filter(Boolean), videos: f.videos, mealTime: f.mealTime || null,
       optionGroups: groups, available: f.available, featured: f.featured,
+      quantityEnabled: f.quantityEnabled, quantityUnit: f.quantityEnabled ? f.quantityUnit.trim() : "",
     };
     setBusy(true); setErr(""); setErrSec(null);
     const r = await fetch(`/api/admin/plats${editId ? "/" + editId : ""}`, { method: editId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -227,6 +230,10 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                   </div>
                   <small className="muted">Maximum vide = prix fixe. Avec un maximum, le client indique son montant entre les deux (la promotion ne s&apos;applique qu&apos;aux prix fixes).</small>
                 </> : <p className="muted" style={{ margin: ".5rem 0" }}>Ce plat possède des variantes : le prix du plat principal est désactivé. Chaque variante doit avoir son propre prix.</p>}
+                <div style={{ marginTop: "1rem", padding: ".85rem", border: "1px solid var(--line)", borderRadius: 12, background: "#fffdf9" }}>
+                  <div className="check"><input id="d-quantity-enabled" type="checkbox" checked={f.quantityEnabled} onChange={(e) => set({ quantityEnabled: e.target.checked })} /><label htmlFor="d-quantity-enabled"><strong>Permettre au client de choisir une quantité par unité</strong></label></div>
+                  {f.quantityEnabled && <div style={{ marginTop: ".65rem" }}><label htmlFor="d-quantity-unit">Unité du plat *</label><input id="d-quantity-unit" value={f.quantityUnit} onChange={(e) => set({ quantityUnit: e.target.value })} placeholder="Ex. : boule, morceau, portion, bouteille" maxLength={30} required /><small className="muted">Le client pourra indiquer combien d’unités il souhaite commander.</small></div>}
+                </div>
               </Section>
 
               <Section n={2} force={errSec === 2 ? errTick : 0} title="Photos et vidéo" hint="Image principale, galerie, vidéo facultative" count={(f.main ? 1 : 0) + f.gallery.length + f.videos.length} open>

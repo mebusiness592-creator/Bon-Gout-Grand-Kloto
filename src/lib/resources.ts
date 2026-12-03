@@ -14,6 +14,8 @@ const productBase = z.object({
   available: z.boolean().optional(),
   featured: z.boolean().optional(),
   format: z.string().trim().max(80).optional(),
+  quantityEnabled: z.boolean().optional(),
+  quantityUnit: z.string().trim().max(30).optional(),
   stock: z.number().int().min(0).nullable().optional(),
   variants: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1).max(60), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional() })).max(12).optional(),
   videos: z.array(url).max(4).optional(),
