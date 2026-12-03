@@ -40,7 +40,7 @@ export function AccountDashboard({ user, orders, notes, unread }: { user: U; ord
     ["security", "Mot de passe", <Lock key="s" size={18} />], ["notifications", unread ? `Notifications (${unread})` : "Notifications", <Bell key="n" size={18} />],
   ];
   return (
-    <div className="acc">
+    <div className="account-layout">
       <div>
         <div className="acc-head"><Avatar src={avatar} name={full} size={64} /><div style={{ minWidth: 0 }}><strong style={{ fontSize: "1.1rem" }}>{full}</strong><div className="muted" style={{ fontSize: ".85rem", overflow: "hidden", textOverflow: "ellipsis" }}>{user.email}</div><span className="pill">{ROLE_LABEL[user.role] || user.role}</span></div></div>
         <div className="acc-menu" style={{ marginTop: ".8rem" }}>
