@@ -35,18 +35,21 @@ export function AccountDashboard({ user, orders, notes, unread }: { user: U; ord
   }
 
   async function logout() { await fetch("/api/auth/logout", { method: "POST" }); window.location.href = "/"; }
-  const tabs: [Tab, string, React.ReactNode][] = [
-    ["orders", "Mes commandes", <Package key="o" size={18} />], ["profile", "Mon profil", <User key="p" size={18} />],
-    ["security", "Mot de passe", <Lock key="s" size={18} />], ["notifications", unread ? `Notifications (${unread})` : "Notifications", <Bell key="n" size={18} />],
+  const tabs: { key: Tab; label: string; description: string; icon: React.ReactNode }[] = [
+    { key: "orders", label: "Mes commandes", description: "Suivre mes achats", icon: <Package size={19} /> },
+    { key: "profile", label: "Mon profil", description: "Mes informations personnelles", icon: <User size={19} /> },
+    { key: "security", label: "Mot de passe", description: "Protéger mon compte", icon: <Lock size={19} /> },
+    { key: "notifications", label: unread ? `Notifications (${unread})` : "Notifications", description: "Mes messages et alertes", icon: <Bell size={19} /> },
   ];
   return (
     <div className="account-layout">
-      <div>
-        <div className="acc-head"><Avatar src={avatar} name={full} size={64} /><div style={{ minWidth: 0 }}><strong style={{ fontSize: "1.1rem" }}>{full}</strong><div className="muted" style={{ fontSize: ".85rem", overflow: "hidden", textOverflow: "ellipsis" }}>{user.email}</div><span className="pill">{ROLE_LABEL[user.role] || user.role}</span></div></div>
+      <div className="account-sidebar">
+        <div className="acc-head"><Avatar src={avatar} name={full} size={64} /><div className="account-identity" style={{ minWidth: 0 }}><strong>{full}</strong><div className="muted account-email">{user.email}</div><span className="pill">{ROLE_LABEL[user.role] || user.role}</span></div></div>
+        <div className="account-menu-heading">Mon espace</div>
         <div className="acc-menu" style={{ marginTop: ".8rem" }}>
-          {tabs.map(([k, l, i]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setMsg(""); setErr(""); }}>{i}{l}</button>)}
-          {user.role !== "customer" && <Link href="/admin" className="btn btn-gold" style={{ justifyContent: "flex-start" }}><ShieldCheck size={18} /> Administration</Link>}
-          <button onClick={logout}><LogOut size={18} /> Déconnexion</button>
+          {tabs.map(({ key, label, description, icon }) => <button key={key} className={tab === key ? "on" : ""} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setMsg(""); setErr(""); }}><span className="account-menu-icon">{icon}</span><span className="account-menu-copy"><strong>{label}</strong><small>{description}</small></span><span className="account-menu-arrow" aria-hidden="true">›</span></button>)}
+          {user.role !== "customer" && <Link href="/admin" className="account-admin-link"><span className="account-menu-icon"><ShieldCheck size={19} /></span><span className="account-menu-copy"><strong>Administration</strong><small>Gérer le restaurant</small></span><span className="account-menu-arrow" aria-hidden="true">›</span></Link>}
+          <button className="account-logout" onClick={logout}><span className="account-menu-icon"><LogOut size={19} /></span><span className="account-menu-copy"><strong>Déconnexion</strong><small>Quitter mon espace</small></span></button>
         </div>
       </div>
       <div>

@@ -277,3 +277,100 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
   .admin-nav-toggle span{display:none}
   .adm aside .nav-a.open{grid-template-columns:1fr}
 }
+
+/* Finition visuelle premium : espace client, navigation admin et menu mobile */
+.topbar{z-index:1000;background:rgba(255,248,238,.98);backdrop-filter:none;-webkit-backdrop-filter:none;isolation:isolate}
+.topbar.menu-is-open{z-index:1000}
+.drawer{position:fixed;top:68px;right:0;bottom:0;left:0;z-index:1001;width:100%;max-height:calc(100dvh - 68px);overflow-y:auto;overscroll-behavior:contain;background:#fffaf3;padding:1rem max(4%,calc((100% - 680px)/2)) calc(1.5rem + env(safe-area-inset-bottom));box-shadow:0 18px 38px rgba(31,20,13,.2);border-top:1px solid var(--line)}
+.drawer-heading{display:flex;align-items:center;justify-content:space-between;padding:.35rem .2rem .8rem;color:var(--muted);font-size:.75rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.drawer-heading button{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--brown)}
+.drawer a{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:54px;padding:.85rem 1rem;border:1px solid #f0e2d1;border-radius:15px;background:#fff;color:var(--brown);font-size:.98rem;font-weight:750;box-shadow:0 3px 10px rgba(59,36,24,.045)}
+.drawer a span{font-size:1.45rem;line-height:1;color:var(--flame)}
+.drawer a.on{border-color:#efb49e;background:#fff1e8;color:var(--red)}
+.drawer-divider{height:1px;background:var(--line);margin:.45rem 0}
+
+.account-layout{gap:1.35rem}
+.account-sidebar{position:relative;min-width:0;padding:1rem;background:linear-gradient(155deg,#fff 0%,#fffaf3 100%);border:1px solid #eadcc9;border-radius:22px;box-shadow:0 12px 32px rgba(59,36,24,.075)}
+.account-layout .acc-head{display:flex;align-items:center;gap:.9rem;padding:.35rem .25rem 1rem;border:0;border-bottom:1px solid #eee2d4;border-radius:0;background:transparent;box-shadow:none}
+.account-identity strong{display:block;color:var(--brown);font-size:1.04rem;line-height:1.25}
+.account-email{max-width:100%;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-menu-heading{margin:1rem .25rem .55rem;color:#987b66;font-size:.68rem;font-weight:850;letter-spacing:.15em;text-transform:uppercase}
+.account-layout .acc-menu{display:flex;flex-direction:column;gap:.45rem;margin-top:0!important}
+.account-layout .acc-menu button,.account-layout .acc-menu a{position:relative;min-height:62px;padding:.65rem .7rem;gap:.7rem;border:1px solid transparent;border-radius:15px;background:transparent;box-shadow:none;transition:background .18s,border-color .18s,transform .18s}
+.account-layout .acc-menu button:hover,.account-layout .acc-menu a:hover{background:#fff;border-color:#efe2d3;transform:translateX(2px)}
+.account-layout .acc-menu button.on{background:linear-gradient(110deg,#4a2b1c,#352015);border-color:#4a2b1c;color:#fff;box-shadow:0 7px 16px rgba(59,36,24,.17)}
+.account-menu-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:12px;background:#f5eadc;color:#8b4b2d}
+.account-layout .acc-menu button.on .account-menu-icon{background:rgba(255,255,255,.14);color:#ffd28b}
+.account-menu-copy{display:grid;gap:.12rem;min-width:0;flex:1}
+.account-menu-copy strong{font-size:.86rem;line-height:1.2}
+.account-menu-copy small{color:#9a8677;font-size:.7rem;font-weight:500;line-height:1.25}
+.account-layout .acc-menu button.on .account-menu-copy small{color:#e5d4c7}
+.account-menu-arrow{font-size:1.35rem;font-weight:400;color:#b49a84;line-height:1}
+.account-layout .acc-menu button.on .account-menu-arrow{color:#fff}
+.account-layout .acc-menu a.account-admin-link{background:#fff6df;border-color:#f4dfaa;color:#67430b}
+.account-layout .acc-menu a.account-admin-link .account-menu-icon{background:#f8e8bd;color:#8a5a06}
+.account-layout .acc-menu button.account-logout{margin-top:.35rem;border-top:1px solid #eee2d4;border-radius:0 0 13px 13px;color:#a33a2c}
+.account-layout .acc-menu button.account-logout .account-menu-icon{background:#fff0ed;color:#b33b2e}
+.account-layout>div:last-child{min-width:0}
+.account-layout>div:last-child>div>h2,.account-layout>div:last-child>form>h2{color:var(--brown);letter-spacing:-.02em}
+.account-layout .panel{border-color:#eee2d4;border-radius:20px;box-shadow:0 10px 28px rgba(59,36,24,.065)}
+.account-layout input,.account-layout select,.account-layout textarea{border-color:#e8dac9;border-radius:13px}
+.account-layout input:focus,.account-layout select:focus,.account-layout textarea:focus{outline:3px solid rgba(228,87,46,.14);border-color:var(--flame)}
+
+.adm{background:#f6f2ec}
+.adm aside.admin-sidebar{background:linear-gradient(180deg,#392317 0%,#24160f 100%);color:#fff;padding:1rem .8rem;box-shadow:5px 0 24px rgba(35,20,12,.08)}
+.admin-brand{display:flex;align-items:center;gap:.7rem;padding:.25rem .35rem .9rem}
+.admin-brand-mark{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:13px;background:linear-gradient(135deg,#f2a900,#e4572e);color:#2c190f;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+.admin-brand .ab{display:grid;gap:.12rem;padding:0;font-size:.98rem;line-height:1.2}
+.admin-brand .ab small{font-size:.67rem;font-weight:500;color:#cdb9a5;letter-spacing:.02em}
+.adm aside .nav-a{display:flex;flex-direction:column;gap:.3rem;overflow:visible;padding:.3rem 0}
+.admin-nav-label{padding:.85rem .65rem .35rem;color:#b79b83;font-size:.64rem;font-weight:850;letter-spacing:.16em}
+.admin-nav-label-secondary{margin-top:.5rem;border-top:1px solid rgba(255,255,255,.1)}
+.adm aside .nav-a a{display:flex;align-items:center;gap:.7rem;min-height:44px;padding:.65rem .75rem;border:1px solid transparent;border-radius:12px;color:#e9d9c5;font-size:.83rem;font-weight:650;white-space:normal;transition:background .16s,border-color .16s,color .16s}
+.adm aside .nav-a a svg{flex:none;color:#c9a98a}
+.adm aside .nav-a a span{min-width:0;flex:1}
+.adm aside .nav-a a:hover{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.08)}
+.adm aside .nav-a a.on{background:linear-gradient(100deg,rgba(242,169,0,.22),rgba(228,87,46,.14));border-color:rgba(242,169,0,.35);color:#fff;box-shadow:inset 3px 0 #f2a900}
+.adm aside .nav-a a.on svg{color:#ffd16d}
+.adm aside .nav-a a i{width:6px;height:6px;border-radius:50%;background:#f2a900;flex:none}
+.adm aside .nav-a a.admin-nav-utility{min-height:40px;color:#d4c2b0;font-size:.79rem}
+.admin-nav-toggle{border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.1);border-radius:12px}
+.adm main{min-width:0}
+@media(min-width:960px){.adm aside.admin-sidebar{padding:1.1rem .85rem}.adm aside .nav-a{gap:.25rem}}
+@media(max-width:959px){
+  .adm aside.admin-sidebar{position:relative;z-index:70;padding:.65rem .85rem .75rem;border-bottom:1px solid rgba(255,255,255,.12)}
+  .admin-brand{padding:.05rem 0}
+  .admin-brand-mark{width:36px;height:36px;border-radius:11px}
+  .admin-brand .ab{display:grid;font-size:.9rem}
+  .admin-brand .ab small{font-size:.62rem}
+  .adm aside .nav-a{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;max-height:min(68dvh,560px);overflow-y:auto;overscroll-behavior:contain;margin-top:.7rem;padding:.6rem .1rem .25rem;border-top:1px solid rgba(255,255,255,.14)}
+  .adm aside .nav-a.open{display:grid}
+  .admin-nav-label{grid-column:1/-1;padding:.45rem .45rem .15rem}
+  .admin-nav-label-secondary{margin-top:.25rem}
+  .adm aside .nav-a a{min-height:48px;padding:.6rem .55rem;font-size:.76rem;line-height:1.15;gap:.5rem}
+  .adm aside .nav-a a svg{width:17px;height:17px}
+  .adm aside .nav-a a.admin-nav-utility{min-height:44px}
+}
+@media(max-width:699px){
+  .account-layout{gap:.85rem}
+  .account-sidebar{padding:.85rem;border-radius:18px}
+  .account-layout .acc-head{padding:.15rem .1rem .8rem}
+  .account-layout .acc-head .pill{margin-top:.2rem}
+  .account-menu-heading{margin:.85rem .15rem .45rem}
+  .account-layout .acc-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+  .account-layout .acc-menu button,.account-layout .acc-menu a{min-width:0;min-height:72px;padding:.55rem .5rem;gap:.45rem;border:1px solid #eee2d4;border-radius:13px}
+  .account-menu-icon{width:32px;height:32px;border-radius:10px}
+  .account-menu-copy strong{font-size:.75rem;overflow-wrap:anywhere}
+  .account-menu-copy small{font-size:.62rem}
+  .account-menu-arrow{font-size:1.1rem}
+  .account-layout .acc-menu button.account-logout{margin-top:0;border:1px solid #f1d8d3;border-radius:13px}
+  .account-layout .panel{padding:1rem;border-radius:16px}
+  .drawer{padding-left:4%;padding-right:4%}
+}
+@media(max-width:380px){
+  .account-layout .acc-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .account-menu-copy small{display:none}
+  .account-layout .acc-menu button,.account-layout .acc-menu a{min-height:62px}
+  .admin-nav-toggle span{display:inline}
+  .adm aside .nav-a.open{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

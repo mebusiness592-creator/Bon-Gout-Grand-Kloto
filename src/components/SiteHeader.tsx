@@ -17,7 +17,7 @@ export function SiteHeader({ name, user, unread = 0, notes = [] }: { name: strin
   const [menuOpen, setMenuOpen] = useState(false);
   const staff = user && user.role !== "customer";
   return (
-    <header className="topbar">
+    <header className={`topbar ${menuOpen ? "menu-is-open" : ""}`} data-mobile-menu={menuOpen ? "open" : "closed"}>
       <div className="container in">
         <Link href="/" className="brand"><span className="logo"><Utensils size={20} /></span><span>{name.replace("DU GRAND KLOTO", "").trim()}<br /><small style={{ fontWeight: 600, color: "var(--flame)" }}>DU GRAND KLOTO</small></span></Link>
         <nav className="nav" aria-label="Navigation principale">
@@ -32,9 +32,11 @@ export function SiteHeader({ name, user, unread = 0, notes = [] }: { name: strin
         </div>
       </div>
       {menuOpen && <nav className="drawer" aria-label="Menu mobile">
-        {links.map(([h, l]) => <Link key={h} href={h} className={path === h ? "on" : ""} onClick={() => setMenuOpen(false)}>{l}</Link>)}
-        <Link href="/panier" onClick={() => setMenuOpen(false)}>Mon panier{count > 0 ? ` (${count})` : ""}</Link>
-        <Link href={user ? "/mon-compte" : "/connexion"} onClick={() => setMenuOpen(false)}>{user ? "Mon compte" : "Se connecter"}</Link>
+        <div className="drawer-heading"><span>Explorer le restaurant</span><button type="button" aria-label="Fermer le menu" onClick={() => setMenuOpen(false)}><X size={19} /></button></div>
+        {links.map(([h, l]) => <Link key={h} href={h} className={path === h ? "on" : ""} onClick={() => setMenuOpen(false)}>{l}<span aria-hidden="true">›</span></Link>)}
+        <div className="drawer-divider" />
+        <Link href="/panier" onClick={() => setMenuOpen(false)}>Mon panier{count > 0 ? ` (${count})` : ""}<span aria-hidden="true">›</span></Link>
+        <Link href={user ? "/mon-compte" : "/connexion"} onClick={() => setMenuOpen(false)}>{user ? "Mon compte" : "Se connecter"}<span aria-hidden="true">›</span></Link>
       </nav>}
     </header>
   );
