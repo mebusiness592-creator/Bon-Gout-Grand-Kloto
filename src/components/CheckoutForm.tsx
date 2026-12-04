@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCart } from "./CartProvider";
 import { fcfa } from "@/lib/pricing";
@@ -9,6 +10,7 @@ type Geo = "idle" | "loading" | "ok" | "denied" | "error";
 
 export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defaults }: Props) {
   const { lines, subtotal, clear, ready } = useCart();
+  const router = useRouter();
   const [f, setF] = useState({ customerName: defaults.name, phone: defaults.phone, address: defaults.address, city: defaults.city, notes: "" });
   const [pay, setPay] = useState<"ussd" | "delivery">(allowUssd ? "ussd" : "delivery");
   const [operator, setOperator] = useState<"TMoney" | "Flooz">("TMoney");
@@ -70,7 +72,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { setErr(d.error || "Commande impossible."); setBusy(false); return; }
     clear();
-    window.location.href = `/commande/${d.id}?t=${d.token}`;
+    router.push(`/commande/${d.id}?t=${d.token}`);
   }
   return (
     <form className="cols2" onSubmit={submit}>

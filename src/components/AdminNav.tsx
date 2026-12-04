@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Menu, X, LayoutDashboard, ClipboardList, Utensils, Tags, Package, Users, Truck, CreditCard, Images, BookOpen, Bell, Shield, Settings, ExternalLink, UserRound, LogOut } from "lucide-react";
 
@@ -12,8 +12,9 @@ const items = [
 ] as const;
 export function AdminNav({ role, unread }: { role: string; unread: number }) {
   const path = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
-  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); window.location.href = "/"; }
+  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); router.replace("/"); router.refresh(); }
   return (
     <aside className="admin-sidebar">
       <div className="admin-nav-head"><div className="admin-brand"><span className="admin-brand-mark"><Shield size={19} /></span><span className="ab">Administration<small>Bon Goût du Grand Kloto</small></span></div><button type="button" className="admin-nav-toggle" aria-expanded={open} aria-controls="admin-navigation" onClick={() => setOpen((v) => !v)}>{open ? <X size={19} /> : <Menu size={19} />}<span>{open ? "Fermer" : "Menu"}</span></button></div>

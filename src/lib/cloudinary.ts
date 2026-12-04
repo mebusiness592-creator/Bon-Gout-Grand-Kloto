@@ -7,6 +7,9 @@ export function signUpload(kind: "image" | "video", folderName = "bon-gout-grand
   const timestamp = Math.round(Date.now() / 1000);
   const folder = folderName;
   const allowed_formats = kind === "video" ? "mp4,webm,mov" : "jpg,jpeg,png,webp";
-  const signature = cloudinary.utils.api_sign_request({ timestamp, folder, allowed_formats }, process.env.CLOUDINARY_API_SECRET as string);
-  return { cloudName: process.env.CLOUDINARY_CLOUD_NAME as string, apiKey: process.env.CLOUDINARY_API_KEY as string, timestamp, folder, allowed_formats, signature };
+  // Compression vidéo à qualité élevée, appliquée par Cloudinary pendant l'ingestion.
+  const transformation = kind === "video" ? "q_auto:best" : undefined;
+  const params = { timestamp, folder, allowed_formats, ...(transformation ? { transformation } : {}) };
+  const signature = cloudinary.utils.api_sign_request(params, process.env.CLOUDINARY_API_SECRET as string);
+  return { cloudName: process.env.CLOUDINARY_CLOUD_NAME as string, apiKey: process.env.CLOUDINARY_API_KEY as string, timestamp, folder, allowed_formats, ...(transformation ? { transformation } : {}), signature };
 }

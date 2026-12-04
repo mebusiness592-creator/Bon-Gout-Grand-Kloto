@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { PasswordInput } from "./PasswordInput";
 
 async function post(url: string, body: unknown) {
@@ -8,18 +9,19 @@ async function post(url: string, body: unknown) {
   const d = await r.json().catch(() => ({}));
   return { ok: r.ok, d };
 }
-function go(role: string) {
+function destination(role: string) {
   const next = new URLSearchParams(window.location.search).get("next");
-  window.location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : role === "customer" ? "/mon-compte" : "/admin";
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : role === "customer" ? "/mon-compte" : "/admin";
 }
 
 export function LoginForm() {
+  const router = useRouter();
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr("");
     const { ok, d } = await post("/api/auth/login", { email, password });
-    if (ok) go(d.role); else { setErr(d.error || "Connexion impossible."); setBusy(false); }
+    if (ok) { router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Connexion impossible."); setBusy(false); }
   }
   return (
     <form className="form panel" onSubmit={submit}>
@@ -36,6 +38,7 @@ export function LoginForm() {
 }
 
 export function RegisterForm() {
+  const router = useRouter();
   const [f, setF] = useState({ lastName: "", firstName: "", phone: "", email: "", password: "", confirmPassword: "" });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
@@ -44,7 +47,7 @@ export function RegisterForm() {
     if (f.password !== f.confirmPassword) return setErr("Les mots de passe ne correspondent pas.");
     setBusy(true);
     const { ok, d } = await post("/api/auth/register", f);
-    if (ok) go(d.role); else { setErr(d.error || "Inscription impossible."); setBusy(false); }
+    if (ok) { router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Inscription impossible."); setBusy(false); }
   }
   return (
     <form className="form panel" onSubmit={submit}>

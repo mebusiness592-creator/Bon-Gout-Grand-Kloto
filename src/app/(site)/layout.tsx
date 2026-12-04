@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const [user, s] = await Promise.all([getCurrentUser(), getSettings()]);
-  await purgeOldNotifications();
+  // Le nettoyage se fait en arrière-plan pour ne pas retarder chaque navigation.
+  void purgeOldNotifications();
   let unread = 0;
   let notes: { _id: string; title: string; message: string; createdAt: string; read?: boolean; image?: string | null }[] = [];
   if (user) {

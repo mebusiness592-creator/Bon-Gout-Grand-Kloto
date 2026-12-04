@@ -34,7 +34,7 @@ export function AccountDashboard({ user, orders, notes, unread }: { user: U; ord
     setErr(d.error || "Enregistrement impossible."); return false;
   }
 
-  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); window.location.href = "/"; }
+  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); router.replace("/"); router.refresh(); }
   const tabs: { key: Tab; label: string; description: string; icon: React.ReactNode }[] = [
     { key: "orders", label: "Mes commandes", description: "Suivre mes achats", icon: <Package size={19} /> },
     { key: "profile", label: "Mon profil", description: "Mes informations personnelles", icon: <User size={19} /> },

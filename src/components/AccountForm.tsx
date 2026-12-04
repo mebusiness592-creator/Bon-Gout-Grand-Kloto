@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { PasswordInput } from "./PasswordInput";
 
 export function AccountForm({ user }: { user: { firstName: string; lastName: string; phone: string; address: string; city: string; email: string } }) {
+  const router = useRouter();
   const [f, setF] = useState({ firstName: user.firstName, lastName: user.lastName, phone: user.phone, address: user.address, city: user.city });
   const [cur, setCur] = useState(""); const [nw, setNw] = useState("");
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
@@ -15,7 +17,7 @@ export function AccountForm({ user }: { user: { firstName: string; lastName: str
     const d = await r.json().catch(() => ({}));
     if (r.ok) { setMsg("Informations enregistrées."); setCur(""); setNw(""); } else setErr(d.error || "Enregistrement impossible.");
   }
-  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); window.location.href = "/"; }
+  async function logout() { await fetch("/api/auth/logout", { method: "POST" }); router.replace("/"); router.refresh(); }
   return (
     <form className="panel" onSubmit={save}>
       <h3>Mon profil</h3>
