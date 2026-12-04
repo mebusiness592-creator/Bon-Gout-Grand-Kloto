@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
         if (g.role === "variant" && amount !== undefined) variantAmount = (variantAmount || 0) + amount; else extras += amount ?? 0;
         chosen.push({
           groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(g.role ? { role: g.role } : {}),
-          ...(g.role === "sauce" && amount === undefined ? { free: true } : {}), description: it.description || null, image: it.image || null,
+          ...(it.free === true || (g.role === "sauce" && amount === undefined) ? { free: true } : {}), description: it.description || null, image: it.image || null,
           ...(amount === undefined ? {} : { amount }),
         });
       }

@@ -87,7 +87,10 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
           if (it.free === false) { if (min === null) return { error: `« ${it.label} » : sauce payante, indiquez le prix minimum et maximum.` }; }
           else { it.free = true; min = null; max = null; }
         }
-        if (g.role === "extra" && min === null) return { error: `« ${it.label} » : indiquez le prix minimum et maximum.` };
+        if (g.role === "extra") {
+          if (it.free === true) { min = null; max = null; }
+          else if (min === null) return { error: `« ${it.label} » : indiquez le prix minimum et maximum, ou cochez « Gratuit ».` };
+        }
         it.priceMin = min; it.priceMax = max; it.image = it.image || ""; it.description = it.description || "";
       }
       const variantGroups = groups.filter((g) => g.role === "variant" && g.items.length > 0);

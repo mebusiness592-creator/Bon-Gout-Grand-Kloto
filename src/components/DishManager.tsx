@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
-import { OptionGroupsEditor } from "./OptionGroupsEditor";
 import { DISH_CSS } from "./OrderBlocks";
 import { groupsOf } from "@/lib/options";
 import { priceLabel, productImage } from "@/lib/pricing";
@@ -19,7 +18,7 @@ type Form = {
   mealTime: string; available: boolean; featured: boolean;
 };
 const newId = () => Math.random().toString(36).slice(2, 10);
-const blank = (mode: Mode): OptionItem => ({ id: newId(), label: "", description: "", image: "", priceMin: null, priceMax: null, ...(mode === "sauce" ? { free: true } : {}) });
+const blank = (mode: Mode): OptionItem => ({ id: newId(), label: "", description: "", image: "", priceMin: null, priceMax: null, ...(mode === "sauce" ? { free: true } : mode === "extra" ? { free: false } : {}) });
 const num = (v: string): number | null => (v === "" ? null : Math.max(0, Math.round(Number(v)) || 0));
 const isVideo = (u: string) => /\.(mp4|webm|mov)(\?.*)?$/i.test(u);
 
@@ -35,7 +34,7 @@ function toForm(item?: Product): Form {
     main: imgs[0] || "", gallery: imgs.slice(1), videos: item?.videos || [],
     variants: find("variant").length ? find("variant") : (legacy ? legacy.items : []),
     sauces: find("sauce").map((i) => ({ ...i, free: i.free ?? typeof i.priceMin !== "number" })),
-    extras: find("extra"),
+    extras: find("extra").map((i) => ({ ...i, free: i.free === true })),
     others: groups.filter((g) => !g.role && g.id !== "legacy"),
     vMulti: item?.allowMultipleVariants ?? true,
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
@@ -78,7 +77,7 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
   return (
     <div>
       {items.map((it, i) => {
-        const showPrice = mode === "extra" || mode === "variant" || (mode === "sauce" && it.free === false);
+        const showPrice = mode === "variant" || ((mode === "sauce" || mode === "extra") && it.free === false);
         return (
           <div className="ditem" key={it.id}>
             <div className="ditem-top">
@@ -92,15 +91,15 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
                 <label htmlFor={`mandatory${it.id}`}><strong>Accompagnement obligatoire</strong> — le client devra choisir cet élément ou un autre accompagnement marqué obligatoire</label>
               </div>
             )}
-            {mode === "sauce" && (
+            {(mode === "sauce" || mode === "extra") && (
               <div className="free">
-                <input id={`free${it.id}`} type="checkbox" checked={it.free !== false} onChange={(e) => set(i, e.target.checked ? { free: true, priceMin: null, priceMax: null } : { free: false })} />
-                <label htmlFor={`free${it.id}`}><strong>Exclusive / Gratuite</strong> — sans supplément (décochez pour rendre cette sauce payante)</label>
+                <input id={`free${it.id}`} type="checkbox" checked={it.free === true} onChange={(e) => set(i, e.target.checked ? { free: true, priceMin: null, priceMax: null } : { free: false, priceMin: null, priceMax: null })} />
+                <label htmlFor={`free${it.id}`}><strong>Gratuit</strong> — {mode === "extra" ? "cet accompagnement sera offert au client" : "cette sauce sera offerte au client"}</label>
               </div>)}
             {showPrice && (
               <div className="dpricebox">
                 <div className="dgrid two">
-                  <div><label>Prix minimum (FCFA){mode === "variant" ? " *" : ""}</label><input type="number" min={0} step={50} value={it.priceMin ?? ""} onChange={(e) => set(i, { priceMin: num(e.target.value) })} required={mode === "variant" || mode === "extra" || (mode === "sauce" && it.free === false)} /></div>
+                  <div><label>Prix minimum (FCFA){mode === "variant" ? " *" : ""}</label><input type="number" min={0} step={50} value={it.priceMin ?? ""} onChange={(e) => set(i, { priceMin: num(e.target.value) })} required={mode === "variant" || ((mode === "extra" || mode === "sauce") && it.free === false)} /></div>
                   <div><label>Prix maximum (FCFA)</label><input type="number" min={0} step={50} value={it.priceMax ?? ""} onChange={(e) => set(i, { priceMax: num(e.target.value) })} /></div>
                 </div>
                 <small className="muted">{mode === "variant" ? "Chaque variante doit avoir son propre prix. Le prix du plat principal ne sera plus utilisé." : "Le client indique le montant qu'il veut payer, entre le minimum et le maximum. Un seul prix = prix fixe."}</small>
@@ -148,7 +147,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     };
     for (const it of x.variants) { const e = rng(it, true, "Variante"); if (e) return e; }
     for (const it of x.sauces) { const e = rng(it, it.free === false, "Sauce"); if (e) return e; }
-    for (const it of x.extras) { const e = rng(it, true, "Viande / poisson / accompagnement"); if (e) return e; }
+    for (const it of x.extras) { const e = rng(it, it.free !== true, "Viande / poisson / accompagnement"); if (e) return e; }
     if (x.requireMandatoryExtra && !x.extras.some((it) => it.requiredForOrder)) return "Cochez au moins un accompagnement obligatoire dans la section 5.";
     for (const d of x.composedDishes) {
       if (d.name.trim().length < 2) return "Donnez un nom à chaque plat déjà composé.";
@@ -164,7 +163,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     const groups: OptionGroup[] = [];
     if (f.variants.length) groups.push({ id: "variants", label: "Variantes", role: "variant", required: true, multiple: f.vMulti, items: clean(f.variants) });
     if (f.sauces.length) groups.push({ id: "sauces", label: "Sauces", role: "sauce", required: f.sReq, multiple: f.sMulti, items: clean(f.sauces).map((i) => (i.free !== false ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false })) });
-    if (f.extras.length) groups.push({ id: "extras", label: "Viandes, poissons et accompagnements", role: "extra", required: f.eReq, multiple: f.eMulti, items: clean(f.extras) });
+    if (f.extras.length) groups.push({ id: "extras", label: "Viandes, poissons et accompagnements", role: "extra", required: f.eReq, multiple: f.eMulti, items: clean(f.extras).map((i) => i.free === true ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false }) });
     groups.push(...f.others.map((g) => ({ ...g, label: g.label.trim(), items: g.items.filter((x) => x.label.trim()).map((x) => ({ ...x, label: x.label.trim() })) })).filter((g) => g.label && g.items.length));
     const mn = num(f.priceMin) as number, mx = num(f.priceMax);
     const body = {
@@ -230,7 +229,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               {err && <div ref={errRef} tabIndex={-1} className="err" role="alert" style={{ margin: 0, fontWeight: 700 }}>⚠️ {err}</div>}
 
               <Section n={1} force={errSec === 1 ? errTick : 0} title="Informations et prix" hint="Nom, description, spécialité, prix" open>
-                <label htmlFor="d-name">Nom du plat *</label><input id="d-name" value={f.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Ex. : Fufu" required />
+                <label htmlFor="d-name">Nom du plat *</label><input id="d-name" value={f.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Ex. : nom du plat" required />
                 <label htmlFor="d-desc">Description</label><textarea id="d-desc" rows={3} value={f.description} maxLength={2000} onChange={(e) => set({ description: e.target.value })} />
                 <label htmlFor="d-cat">Spécialité</label>
                 <select id="d-cat" value={f.categoryId} onChange={(e) => set({ categoryId: e.target.value })}><option value="">—</option>{categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}</select>
@@ -254,7 +253,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <small className="muted">L&apos;image principale, la galerie et la vidéo défilent automatiquement sur la fiche du plat. Vidéo : MP4, WebM ou MOV, 80 Mo maximum.</small>
               </Section>
 
-              <Section n={3} force={errSec === 3 ? errTick : 0} title="Variantes du plat" hint="Ex. : Fufu → igname, manioc, plantain" count={f.variants.length} open={f.variants.length > 0}>
+              <Section n={3} force={errSec === 3 ? errTick : 0} title="Variantes du plat" hint={f.name.trim() ? `Variantes possibles de ${f.name.trim()}` : "Ajoutez les différentes variantes de ce plat"} count={f.variants.length} open={f.variants.length > 0}>
                 <p className="muted" style={{ margin: ".6rem 0 0" }}>Dès que vous ajoutez une première variante, le prix du plat principal est automatiquement supprimé. Chaque variante doit avoir son propre prix minimum et peut avoir un prix maximum.</p>
                 <GroupRules idp="gv" multi={f.vMulti} req={true} onMulti={(v) => set({ vMulti: v })} onReq={() => {}} requiredLocked />
                 <ItemsEditor mode="variant" items={f.variants} onChange={(v) => set({ variants: v, ...(v.length ? { priceMin: "", priceMax: "", promoPrice: "" } : {}) })} addLabel="Ajouter une variante" />
@@ -270,15 +269,15 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <ItemsEditor mode="extra" items={f.extras} onChange={(v) => set({ extras: v })} addLabel="Ajouter un élément" mandatoryEnabled={f.requireMandatoryExtra} />
               </Section>
 
-              <Section n={6} force={errSec === 6 ? errTick : 0} title="Plats déjà composés et options avancées" hint="Préparez des recettes complètes que le client pourra commander directement" count={f.composedDishes.length || f.others.length || undefined} open={f.composedDishes.length > 0 || f.others.length > 0}>
+              <Section n={6} force={errSec === 6 ? errTick : 0} title="Plats déjà composés et options avancées" hint="Préparez des recettes complètes que le client pourra commander directement" count={f.composedDishes.length || undefined} open={f.composedDishes.length > 0}>
                 <div style={{ padding: ".8rem", border: "1px solid var(--line)", borderRadius: 14, background: "#fffdf9", marginTop: ".7rem" }}>
                   <h4 style={{ margin: "0 0 .3rem" }}>Plats déjà composés par le restaurant</h4>
-                  <p className="muted" style={{ margin: "0 0 .6rem" }}>Créez des recettes complètes (ex. Fufu complet : fufu manioc, sauce arachide, viande et poisson fumé). Le client pourra choisir directement cette recette au lieu de composer lui-même son plat.</p>
+                  <p className="muted" style={{ margin: "0 0 .6rem" }}>Créez des recettes complètes à partir de « {f.name.trim() || "ce plat"} », avec leurs éléments et leur prix final. Le client pourra choisir directement une recette préparée à l'avance par le restaurant.</p>
                   {f.composedDishes.map((d, i) => (
                     <div className="ditem" key={d.id}>
-                      <div className="ditem-top"><input placeholder="Nom du plat composé (ex. Fufu complet)" value={d.name} maxLength={100} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, name: e.target.value } : x) })} /><button type="button" className="btn btn-sm btn-danger" aria-label="Supprimer cette composition" onClick={() => set({ composedDishes: f.composedDishes.filter((_, k) => k !== i) })}><Trash2 size={14} /></button></div>
+                      <div className="ditem-top"><input placeholder={f.name.trim() ? `Nom de la recette à base de ${f.name.trim()}` : "Nom de la recette composée"} value={d.name} maxLength={100} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, name: e.target.value } : x) })} /><button type="button" className="btn btn-sm btn-danger" aria-label="Supprimer cette composition" onClick={() => set({ composedDishes: f.composedDishes.filter((_, k) => k !== i) })}><Trash2 size={14} /></button></div>
                       <label>Description (facultatif)</label><textarea rows={2} maxLength={600} value={d.description || ""} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, description: e.target.value } : x) })} />
-                      <label>Éléments qui composent ce plat (un élément par ligne)</label><textarea rows={3} placeholder={'Fufu de manioc\nSauce arachide\nViande\nPoisson fumé'} value={d.components.join("\n")} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, components: e.target.value.split("\n").map((v) => v.trim()).filter(Boolean) } : x) })} />
+                      <label>Éléments qui composent ce plat (un élément par ligne)</label><textarea rows={3} placeholder={`${(d.name || f.name || "Ce plat").trim()}\nSauce au choix\nAccompagnement au choix` } value={d.components.join("\n")} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, components: e.target.value.split("\n").map((v) => v.trim()).filter(Boolean) } : x) })} />
                       <div className="dgrid two"><div><label>Prix complet (FCFA) *</label><input type="number" min={0} step={50} value={d.price} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, price: num(e.target.value) ?? 0 } : x) })} /></div><div><label>Photo du plat (facultatif)</label><ImageUploader max={1} value={d.image ? [d.image] : []} onChange={(u) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, image: u[0] || "" } : x) })} /></div></div>
                     </div>
                   ))}
@@ -293,7 +292,6 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <div className="check"><input id="d-ft" type="checkbox" checked={f.featured} onChange={(e) => set({ featured: e.target.checked })} /><label htmlFor="d-ft">Mettre en avant (plat populaire)</label></div>
                 <label htmlFor="d-meal">Moment de la journée (notifications automatiques)</label>
                 <select id="d-meal" value={f.mealTime} onChange={(e) => set({ mealTime: e.target.value })}><option value="">— Non utilisé —</option><option value="matin">Petit-déjeuner (matin)</option><option value="midi">Déjeuner (midi)</option><option value="soir">Dîner (soir)</option></select>
-                <h4 style={{ margin: "1rem 0 .3rem" }}>Autres groupes de choix (ex. Boissons, Suppléments)</h4><small className="muted">Créez vos propres groupes : vous décidez s&apos;ils sont obligatoires et si le client peut choisir plusieurs éléments.</small><OptionGroupsEditor value={f.others} onChange={(v) => set({ others: v })} />
               </Section>
             </div>
             <div className="dfoot">

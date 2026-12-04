@@ -20,11 +20,11 @@ export function AdminNav({ role, unread }: { role: string; unread: number }) {
       <nav id="admin-navigation" className={`nav-a ${open ? "open" : ""}`} aria-label="Navigation administration" onClick={() => setOpen(false)}>
         <div className="admin-nav-label">GESTION</div>
         {items.filter(([, , a]) => !a || role === "admin").map(([h, l, , Icon]) => (
-          <Link key={h} href={h} className={path === h ? "on" : ""}><Icon size={18} /><span>{l}{h === "/admin/notifications" && unread > 0 ? ` (${unread})` : ""}</span>{path === h && <i aria-hidden="true" />}</Link>
+          <Link key={h} href={h} prefetch className={path === h ? "on" : ""}><Icon size={18} /><span>{l}{h === "/admin/notifications" && unread > 0 ? ` (${unread})` : ""}</span>{path === h && <i aria-hidden="true" />}</Link>
         ))}
         <div className="admin-nav-label admin-nav-label-secondary">RACCOURCIS</div>
-        <Link href="/" className="admin-nav-utility"><ExternalLink size={17} /><span>Voir le site</span></Link>
-        <Link href="/mon-compte" className="admin-nav-utility"><UserRound size={17} /><span>Mon espace client</span></Link>
+        <Link href="/" prefetch className="admin-nav-utility"><ExternalLink size={17} /><span>Voir le site</span></Link>
+        <Link href="/mon-compte" prefetch className="admin-nav-utility"><UserRound size={17} /><span>Mon espace client</span></Link>
         <a href="#" className="admin-nav-utility" onClick={(e) => { e.preventDefault(); logout(); }}><LogOut size={17} /><span>Déconnexion</span></a>
       </nav>
     </aside>

@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Section } from "@/lib/types";
 
-export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number };
+export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number; free?: boolean };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
 export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {

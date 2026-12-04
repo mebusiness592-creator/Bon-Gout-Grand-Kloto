@@ -46,7 +46,7 @@ function Row({ o }: { o: OrderOption }) {
     <div className="orow">
       {o.image ? <img src={o.image} alt="" /> : <span className="th">🍽️</span>}
       <span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
-      {o.amount ? <span className="tagpaid">{fcfa(o.amount)}</span> : <span className="tagfree">{o.role === "sauce" ? "Gratuite" : "Inclus"}</span>}
+      {o.amount ? <span className="tagpaid">{fcfa(o.amount)}</span> : <span className="tagfree">{o.free || o.role === "sauce" ? "Gratuit" : "Inclus"}</span>}
     </div>
   );
 }

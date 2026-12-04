@@ -71,7 +71,7 @@ export function ProductOrder({ p }: { p: Product }) {
       for (const it of chosen) {
         const k = itemKind(it); const a = amountOf(it, sel[g.id][it.id]);
         if (k === "range" && (!Number.isInteger(a) || a < (it.priceMin as number) || a > (it.priceMax as number))) return fail(`« ${it.label} » : entrez un montant entre ${fcfa(it.priceMin as number)} et ${fcfa(it.priceMax as number)}.`, g.id);
-        options.push({ groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(k === "none" ? {} : { amount: a }) });
+        options.push({ groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(it.free === true ? { free: true } : {}), ...(k === "none" ? {} : { amount: a }) });
       }
     }
     if (p.requireMandatoryExtra) {
@@ -79,7 +79,7 @@ export function ProductOrder({ p }: { p: Product }) {
       const mandatorySelected = groups.some((g) => g.role === "extra" && g.items.some((it) => it.requiredForOrder && sel[g.id]?.[it.id] !== undefined));
       if (!mandatoryItems.length || !mandatorySelected) return fail("Veuillez choisir au moins un accompagnement obligatoire (viande ou poisson).", groups.find((g) => g.role === "extra")?.id);
     }
-    const summary = options.map((o) => (o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
+    const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
     add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty);
     setDone(true); setTimeout(() => setDone(false), 1800);
   }
@@ -170,7 +170,7 @@ export function ProductOrder({ p }: { p: Product }) {
                         <span className={`acc-ind ${g.multiple ? "sq" : ""}`}>{on ? "✓" : ""}</span>
                         {it.image ? <img src={it.image} alt={it.label} loading="lazy" /> : <span className="ph">🍽️</span>}
                         <span className="acc-txt"><strong>{it.label}</strong>{it.description && <small className="dsc">{it.description}</small>}
-                          <small>{(p.requireMandatoryExtra && it.requiredForOrder) ? "Obligatoire au moins un choix" : k === "none" ? (g.role === "sauce" ? "Gratuite" : "Inclus") : k === "fixed" ? `${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}` : `De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small></span>
+                          <small>{(p.requireMandatoryExtra && it.requiredForOrder) ? "Obligatoire au moins un choix" : it.free === true ? "Gratuit" : k === "none" ? "Inclus" : k === "fixed" ? `${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}` : `De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small></span>
                       </button>
                       {on && k === "range" && <div className="acc-amt"><label>Votre montant pour « {it.label} » (FCFA)</label>
                         <input type="number" inputMode="numeric" min={it.priceMin as number} max={it.priceMax as number} step={50} value={sel[g.id][it.id]} onChange={(e) => setAmt(g, it, e.target.value)} /></div>}
