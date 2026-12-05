@@ -96,7 +96,7 @@ Admin > Guide de commande : titre, introduction, vidéo et étapes. Sur l'accuei
 
 ## Notifications automatiques quotidiennes
 - Tous les jours : **7 h, 12 h et 18 h** (heure du Togo = UTC), avec un message d'accroche et la **photo d'un plat** adapté au moment (petit-déjeuner / déjeuner / dîner). Les horaires et les textes se modifient dans `src/lib/daily.ts`.
-- Dans Admin > Restaurant, renseigner « Moment de la journée » sur les plats qui illustrent chaque notification. Sans cela, le message part avec un plat au hasard (ou sans photo).
+- Dans Admin > Restaurant, renseigner « Moment de la journée » et cocher « Utiliser ce plat comme image de référence des notifications push quotidiennes » pour les plats à mettre en avant. Les plats cochés sont prioritaires ; les anciens plats classés par moment restent utilisés en solution de secours.
 - Les notifications sont envoyées à **tous les abonnés** ; le site ne propose pas de les désactiver (un utilisateur peut toujours les bloquer dans les réglages de son téléphone/navigateur). Un utilisateur doit avoir accepté les notifications (bouton « Activer les notifications » dans Mon compte).
-- Fonctionnement : la tâche de minuit programme les 3 envois du jour chez OneSignal (offre Vercel gratuite : une seule exécution par jour suffit). Aucun doublon grâce à un marqueur en base. Nécessite `ONESIGNAL_REST_API_KEY`, `NEXT_PUBLIC_ONESIGNAL_APP_ID`, `NEXT_PUBLIC_SITE_URL` et `CRON_SECRET`.
+- Fonctionnement : la tâche de minuit programme les envois restants du jour chez OneSignal. Chaque créneau confirmé est enregistré séparément ; un échec partiel ne marque plus toute la journée comme terminée. Les appels sont exécutés en parallèle et leurs erreurs sont visibles dans les journaux Vercel. Nécessite `ONESIGNAL_REST_API_KEY`, `NEXT_PUBLIC_ONESIGNAL_APP_ID`, `NEXT_PUBLIC_SITE_URL` et `CRON_SECRET`.
 - Les notifications de commande (admin et clients) portent aussi l'image du plat concerné.

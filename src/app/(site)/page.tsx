@@ -5,6 +5,7 @@ import { GuideButton } from "@/components/GuideButton";
 import { ProductCard } from "@/components/ProductCard";
 import { CategoryTiles } from "@/components/CategoryTiles";
 import { Slides } from "@/components/Slides";
+import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { ShieldCheck, ChefHat, Truck, Phone, MapPin, Clock } from "lucide-react";
 
 /** Bannière réduite (surtout sur Android) + diaporama des plats sur l'accueil. */
@@ -15,7 +16,7 @@ const HOME_CSS = `.hero.hero-compact .in{padding:clamp(24px,5vw,64px) 0}
 .hero.hero-compact .cta{margin-top:.8rem;gap:.45rem}
 .hero.hero-compact .cta .btn{padding:.5rem .95rem;font-size:.84rem}
 @media(min-width:700px){.hero.hero-compact .tag{display:inline-flex}.hero.hero-compact p{-webkit-line-clamp:3;font-size:1.02rem}.hero.hero-compact .cta .btn{padding:.7rem 1.3rem;font-size:.92rem}}
-.card .card-link{position:absolute;inset:0;z-index:2}.card .badge.promo{z-index:3}
+.card .card-img{position:relative;overflow:hidden}.card .badge.promo{z-index:4}.card .badge.promo{z-index:3}
 .card .dots{bottom:6px;gap:5px}.card .dots button{width:7px;height:7px}.card .dots button.on{width:16px}`;
 
 export default async function Home() {
@@ -43,6 +44,8 @@ export default async function Home() {
           </div>
         </div>
       </section>
+
+      <PWAInstallPrompt />
 
       {cats.length > 0 && <section className="section container">
         <div className="center"><span className="eyebrow">Nos spécialités</span><h2>Qu&apos;avez-vous envie de manger ?</h2></div>

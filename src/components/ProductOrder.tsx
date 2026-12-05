@@ -120,7 +120,7 @@ export function ProductOrder({ p }: { p: Product }) {
   return (
     <div className="pd">
       <style dangerouslySetInnerHTML={{ __html: PD_CSS }} />
-      <div className="pd-media">{media.length ? <Slides images={media} /> : <div className="ph">{p.section === "restaurant" ? "🍛" : "🌴"}</div>}</div>
+      <div className="pd-media">{media.length ? <Slides images={media} allowSound /> : <div className="ph">{p.section === "restaurant" ? "🍛" : "🌴"}</div>}</div>
 
       <div className="pd-main">
         <h1 className="pd-title">{p.name}</h1>

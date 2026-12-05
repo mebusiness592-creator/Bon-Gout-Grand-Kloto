@@ -8,7 +8,7 @@ export type Product = {
   images?: string[]; imageUrl?: string; available: boolean; featured?: boolean;
   format?: string; stock?: number | null; createdAt?: string;
   priceMax?: number | null; variants?: Variant[]; videos?: string[];
-  optionGroups?: OptionGroup[]; composedDishes?: ComposedDish[]; allowMultipleVariants?: boolean; requireMandatoryExtra?: boolean; mealTime?: "matin" | "midi" | "soir" | null;
+  optionGroups?: OptionGroup[]; composedDishes?: ComposedDish[]; allowMultipleVariants?: boolean; requireMandatoryExtra?: boolean; mealTime?: "matin" | "midi" | "soir" | null; dailyPushReference?: boolean;
 };
 /** Un accompagnement : sans prix (inclus), prix fixe (min seul) ou montant choisi par le client entre priceMin et priceMax. */
 /** free : true = élément offert (sauce ou accompagnement), false = élément payant. */

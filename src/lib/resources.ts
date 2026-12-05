@@ -29,6 +29,7 @@ const productBase = z.object({
     })).min(1).max(40),
   })).max(10).optional(),
   mealTime: z.enum(["matin", "midi", "soir"]).nullable().optional(),
+  dailyPushReference: z.boolean().optional(),
 });
 const categoryBase = z.object({ name: z.string().trim().min(2).max(80), section: z.enum(["restaurant", "huile"]), order: z.number().int().min(0).max(9999).optional(), image: z.union([z.literal(""), url]).optional() });
 const mediaBase = z.object({

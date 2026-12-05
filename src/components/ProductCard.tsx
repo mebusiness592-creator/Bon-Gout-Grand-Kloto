@@ -18,11 +18,10 @@ export function ProductCard({ p, slideshow = false }: { p: Product; slideshow?: 
   return (
     <article className="card">
       {animate ? (
-        <div className="card-img">
+        <Link href={href} className="card-img" aria-label={p.name}>
           <Slides images={media} />
-          <Link href={href} className="card-link" aria-label={p.name} />
           {isPromo(p) && <span className="badge promo">Promo</span>}
-        </div>
+        </Link>
       ) : (
         <Link href={href} className="card-img" aria-label={p.name}>
           {img ? <img src={img} alt={p.name} loading="lazy" /> : <div className="ph">{p.section === "restaurant" ? "🍛" : "🌴"}</div>}

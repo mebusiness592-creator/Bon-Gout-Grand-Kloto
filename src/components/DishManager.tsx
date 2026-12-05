@@ -15,7 +15,7 @@ type Form = {
   variants: OptionItem[]; sauces: OptionItem[]; extras: OptionItem[]; others: OptionGroup[];
   vMulti: boolean; sMulti: boolean; sReq: boolean; eMulti: boolean; eReq: boolean;
   requireMandatoryExtra: boolean; composedDishes: ComposedDish[];
-  mealTime: string; available: boolean; featured: boolean;
+  mealTime: string; dailyPushReference: boolean; available: boolean; featured: boolean;
 };
 const newId = () => Math.random().toString(36).slice(2, 10);
 const blank = (mode: Mode): OptionItem => ({ id: newId(), label: "", description: "", image: "", priceMin: null, priceMax: null, ...(mode === "sauce" ? { free: true } : mode === "extra" ? { free: false } : {}) });
@@ -40,7 +40,7 @@ function toForm(item?: Product): Form {
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [],
-    mealTime: item?.mealTime || "", available: item ? item.available !== false : true, featured: Boolean(item?.featured),
+    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available !== false : true, featured: Boolean(item?.featured),
   };
 }
 
@@ -170,7 +170,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
       name: f.name.trim(), description: f.description.trim(), categoryId: f.categoryId || null,
       priceText: f.variants.length ? "0" : (mx !== null && mx > mn ? `${mn}-${mx}` : String(mn)),
       promoPrice: f.variants.length ? null : num(f.promoPrice),
-      images: [f.main, ...f.gallery].filter(Boolean), videos: f.videos, mealTime: f.mealTime || null,
+      images: [f.main, ...f.gallery].filter(Boolean), videos: f.videos, mealTime: f.mealTime || null, dailyPushReference: f.dailyPushReference,
       optionGroups: groups, available: f.available, featured: f.featured,
       allowMultipleVariants: f.vMulti, requireMandatoryExtra: f.requireMandatoryExtra, composedDishes: f.composedDishes,
     };
@@ -292,6 +292,8 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <div className="check"><input id="d-ft" type="checkbox" checked={f.featured} onChange={(e) => set({ featured: e.target.checked })} /><label htmlFor="d-ft">Mettre en avant (plat populaire)</label></div>
                 <label htmlFor="d-meal">Moment de la journée (notifications automatiques)</label>
                 <select id="d-meal" value={f.mealTime} onChange={(e) => set({ mealTime: e.target.value })}><option value="">— Non utilisé —</option><option value="matin">Petit-déjeuner (matin)</option><option value="midi">Déjeuner (midi)</option><option value="soir">Dîner (soir)</option></select>
+                <div className="check" style={{ marginTop: ".55rem" }}><input id="d-push-reference" type="checkbox" checked={f.dailyPushReference} onChange={(e) => set({ dailyPushReference: e.target.checked })} /><label htmlFor="d-push-reference"><strong>Utiliser ce plat comme image de référence des notifications push quotidiennes</strong></label></div>
+                <small className="muted">Cochez cette case pour autoriser la photo de ce plat à illustrer les messages quotidiens. Associez aussi le plat au bon moment (matin, midi ou soir).</small>
               </Section>
             </div>
             <div className="dfoot">

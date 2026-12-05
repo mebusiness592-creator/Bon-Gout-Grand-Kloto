@@ -19,7 +19,14 @@ export function OneSignalInit({ userId }: { userId?: string }) {
         await OS.init({ appId: APP_ID, serviceWorkerPath: "OneSignalSDKWorker.js", allowLocalhostAsSecureOrigin: true, notifyButton: { enable: false } });
       });
     }
-    if (userId) window.OneSignalDeferred.push(async (OS) => { try { await OS.login(userId); } catch { /* ignoré */ } });
+    // Chaque appareil doit suivre la session active : on évite qu'un appareil partagé
+    // continue à recevoir les notifications du compte précédent après déconnexion.
+    window.OneSignalDeferred.push(async (OS) => {
+      try {
+        if (userId) await OS.login(userId);
+        else await OS.logout();
+      } catch (error) { console.warn("[OneSignal] Synchronisation du compte impossible:", error); }
+    });
   }, [userId]);
   return null;
 }
