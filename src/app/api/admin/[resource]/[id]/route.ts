@@ -17,6 +17,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   // l'update ne peut pas changer la section d'un produit ; on restreint au bon type
   const filter: Record<string, unknown> = { _id };
   if (r.def.section) filter.section = r.def.section;
+  if (r.def.collection === "products" && r.doc.homeFeatured === true) {
+    const count = await db.collection("products").countDocuments({ section: r.def.section, homeFeatured: true, _id: { $ne: _id } });
+    if (count >= 4) return json({ error: "Vous pouvez sélectionner au maximum 4 plats en vedette sur l’accueil." }, 400);
+  }
   const res = await db.collection(r.def.collection).updateOne(filter, { $set: r.doc });
   return res.matchedCount ? json({ ok: true }) : json({ error: "Élément introuvable." }, 404);
 }
@@ -32,6 +36,9 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   const filter: Record<string, unknown> = { _id };
   if (def.section) filter.section = def.section;
   const res = await db.collection(def.collection).deleteOne(filter);
-  if (def.collection === "categories") await db.collection("products").updateMany({ categoryId: _id }, { $set: { categoryId: null } });
+  if (def.collection === "categories") {
+    await db.collection("products").updateMany({ categoryId: _id }, { $set: { categoryId: null } });
+    await db.collection("products").updateMany({ categoryIds: _id }, { $pull: { categoryIds: _id } });
+  }
   return res.deletedCount ? json({ ok: true }) : json({ error: "Élément introuvable." }, 404);
 }

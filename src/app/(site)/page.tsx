@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getCategories, getMedia, getProducts } from "@/lib/catalog";
+import { getCategories, getHomeFeaturedProducts, getMedia } from "@/lib/catalog";
 import { getGuide, getSettings } from "@/lib/settings";
 import { GuideButton } from "@/components/GuideButton";
 import { ProductCard } from "@/components/ProductCard";
@@ -19,10 +19,12 @@ const HOME_CSS = `.hero.hero-compact .in{padding:clamp(24px,5vw,64px) 0}
 .card .card-img{position:relative;overflow:hidden}.card .badge.promo{z-index:4}.card .badge.promo{z-index:3}
 .card .dots{bottom:6px;gap:5px}.card .dots button{width:7px;height:7px}.card .dots button.on{width:16px}`;
 
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   const [s, guide, cats, featured, heroMedia] = await Promise.all([
     getSettings(), getGuide(), getCategories("restaurant"),
-    getProducts({ section: "restaurant", onlyAvailable: true, limit: 8 }),
+    getHomeFeaturedProducts(),
     getMedia("accueil-restaurant", 10),
   ]);
   const hero = heroMedia.map((m) => m.url);
@@ -53,7 +55,7 @@ export default async function Home() {
       </section>}
 
       <section className="section container" style={{ paddingTop: cats.length ? 0 : undefined }}>
-        <div className="center"><span className="eyebrow">Plats du moment</span><h2>Nos plats</h2></div>
+        <div className="center"><span className="eyebrow">Notre sélection</span><h2>Nos 4 plats en vedette</h2></div>
         {featured.length ? <div className="grid">{featured.map((p) => <ProductCard key={p._id} p={p} slideshow />)}</div>
           : <p className="center muted">Le menu sera bientôt disponible.</p>}
         <p className="center" style={{ marginTop: "1.5rem" }}><Link href="/menu" className="btn btn-ghost" style={{ color: "var(--brown)" }}>Voir tout le menu</Link></p>

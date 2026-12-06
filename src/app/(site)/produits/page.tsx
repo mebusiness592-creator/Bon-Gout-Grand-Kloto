@@ -11,7 +11,7 @@ export default async function Produits({ searchParams }: { searchParams: Promise
   if (c) redirect(`/produits/categorie/${c}`);
   const [cats, products] = await Promise.all([getCategories("huile"), getProducts({ section: "huile", q })]);
   const flat = Boolean(q || all) || cats.length === 0;
-  const others = products.filter((p) => !p.categoryId || !cats.some((x) => x._id === p.categoryId));
+  const others = products.filter((p) => { const ids = p.categoryIds?.length ? p.categoryIds : p.categoryId ? [p.categoryId] : []; return !ids.length || !ids.some((id) => cats.some((x) => x._id === id)); });
   return (
     <div className="container section">
       <span className="eyebrow" style={{ color: "var(--leaf)" }}>Production locale</span><h1>{flat ? "Nos produits locaux" : "Nos catégories"}</h1>

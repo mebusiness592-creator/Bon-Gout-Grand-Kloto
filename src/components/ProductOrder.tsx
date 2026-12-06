@@ -25,6 +25,7 @@ export function ProductOrder({ p }: { p: Product }) {
   const [qty, setQty] = useState(1);
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
+  const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const out = !p.available || (typeof p.stock === "number" && p.stock <= 0);
 
@@ -88,7 +89,7 @@ export function ProductOrder({ p }: { p: Product }) {
 .pd-media .ph{position:absolute;inset:0;display:grid;place-items:center;font-size:3.5rem}
 .pd-main{display:grid;gap:.7rem;min-width:0}
 .pd-title{margin:0;font-size:1.55rem}
-.pd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.pd-price{font-size:1.25rem;color:var(--red)}
+.pd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.pd-price{font-size:1.35rem;font-weight:900}.pd-price.fixed{color:#15803d}.pd-price.range{color:#dc2626}
 .pd-desc{margin:0;color:#4a3a2e;line-height:1.5;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .pd-desc.open{display:block;-webkit-line-clamp:unset}
 .pd-more{border:0;background:none;color:var(--flame);font-weight:800;padding:.2rem 0;cursor:pointer;font:inherit}
@@ -107,10 +108,10 @@ export function ProductOrder({ p }: { p: Product }) {
 .pdg-req,.pdg-opt{flex:none;font-size:.68rem;font-weight:800;padding:.1rem .5rem;border-radius:99px}.pdg-req{background:#ffedd5;color:#c2410c}.pdg-opt{background:#dcfce7;color:#166534}
 .pdg-c{flex:none;min-width:22px;height:22px;border-radius:99px;background:var(--flame);color:#fff;font-size:.74rem;font-weight:800;display:grid;place-items:center}
 .pdg-b{padding:0 .6rem .7rem;display:grid;gap:.45rem}
-.pd .acc{border-radius:12px}.pd .acc-main{padding:.45rem .6rem;gap:.55rem}
+.pd .acc{display:block;border-radius:12px}.pd .acc-main{padding:.45rem .6rem;gap:.55rem}
 .pd .acc-main img,.pd .acc-main .ph{width:46px;height:46px;border-radius:9px}
-.pd .acc-txt strong{font-size:.92rem;line-height:1.2}.pd .acc-txt small{font-size:.74rem;line-height:1.25}
-.pd .acc-txt .dsc{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}.pd .acc.on .acc-txt .dsc{-webkit-line-clamp:3}
+.pd .acc-txt strong{font-size:.95rem;line-height:1.2}.pd .acc-txt small{font-size:.74rem;line-height:1.25}
+.pd .variant-price{display:block;font-size:.98rem!important;font-weight:900!important;margin-top:.2rem}.pd .variant-price.fixed{color:#15803d}.pd .variant-price.range{color:#dc2626}.pd .acc-description{padding:0 .75rem .55rem 3.55rem}.pd .acc-description p{margin:0;color:var(--muted);font-size:.8rem;line-height:1.4;white-space:pre-line}.pd .acc-description p.clamped{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.pd .acc-description button{border:0;background:none;padding:.25rem 0 0;color:var(--flame);font:inherit;font-size:.78rem;font-weight:800;cursor:pointer}
 .pd-bar{display:grid;grid-template-columns:1fr auto;gap:.5rem .8rem;align-items:center;position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:40;background:#fff;border:1px solid var(--line);border-radius:16px;padding:.7rem .8rem;box-shadow:0 -8px 22px rgba(59,36,24,.14)}
 .pd-bar .btn{grid-column:1/-1}.pd-quantity{min-width:90px}.pd-quantity label{font-size:.72rem;margin:0 0 .2rem}.pd-quantity input{padding:.45rem .5rem;text-align:center}.pd-tot small{display:block;color:var(--muted);font-size:.76rem}.pd-tot strong{font-size:1.2rem}
 @media(min-width:900px){.pd{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start;gap:1.5rem}.pd-media{aspect-ratio:4/3;max-height:none;position:sticky;top:90px}.pd-bar{grid-column:2}}
@@ -125,7 +126,7 @@ export function ProductOrder({ p }: { p: Product }) {
       <div className="pd-main">
         <h1 className="pd-title">{p.name}</h1>
         <div className="pd-meta">
-          <strong className="pd-price">{p.composedDishes?.length ? "Recettes du restaurant disponibles" : hasVariants ? "Prix selon variante" : priceLabel(p)}</strong>{!p.composedDishes?.length && !hasVariants && isPromo(p) && <s className="muted">{fcfa(p.price)}</s>}
+          <strong className={`pd-price ${!hasVariants && isRange(p) ? "range" : "fixed"}`}>{p.composedDishes?.length ? "Recettes du restaurant disponibles" : hasVariants ? "Prix selon variante" : priceLabel(p)}</strong>{!p.composedDishes?.length && !hasVariants && isPromo(p) && <s className="muted">{fcfa(p.price)}</s>}
           <span className={out ? "badge off" : "badge ok"}>{out ? "Indisponible" : "Disponible"}</span>{p.format && <span className="pill">{p.format}</span>}
         </div>
         {p.description && <div><p className={`pd-desc ${descOpen ? "open" : ""}`}>{p.description}</p>{longDesc && <button type="button" className="pd-more" onClick={() => setDescOpen(!descOpen)}>{descOpen ? "Réduire" : "Lire la suite"}</button>}</div>}
@@ -169,9 +170,10 @@ export function ProductOrder({ p }: { p: Product }) {
                       <button type="button" className="acc-main" onClick={() => toggle(g, it)} aria-pressed={on}>
                         <span className={`acc-ind ${g.multiple ? "sq" : ""}`}>{on ? "✓" : ""}</span>
                         {it.image ? <img src={it.image} alt={it.label} loading="lazy" /> : <span className="ph">🍽️</span>}
-                        <span className="acc-txt"><strong>{it.label}</strong>{it.description && <small className="dsc">{it.description}</small>}
-                          <small>{(p.requireMandatoryExtra && it.requiredForOrder) ? "Obligatoire au moins un choix" : it.free === true ? "Gratuit" : k === "none" ? "Inclus" : k === "fixed" ? `${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}` : `De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small></span>
+                        <span className="acc-txt"><strong>{it.label}</strong>
+                          {(p.requireMandatoryExtra && it.requiredForOrder) ? <small>Obligatoire au moins un choix</small> : it.free === true ? <small>Gratuit</small> : k === "none" ? <small>Inclus</small> : k === "fixed" ? <small className={g.role === "variant" ? "variant-price fixed" : ""}>{`${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}`}</small> : <small className={g.role === "variant" ? "variant-price range" : ""}>{`De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small>}</span>
                       </button>
+                      {g.role === "variant" && it.description && (() => { const key = `${g.id}:${it.id}`; const expanded = Boolean(expandedVariants[key]); return <div className="acc-description"><p className={expanded ? "" : "clamped"}>{it.description}</p>{it.description.length > 55 && <button type="button" onClick={() => setExpandedVariants((prev) => ({ ...prev, [key]: !prev[key] }))}>{expanded ? "Voir moins" : "Voir plus"}</button>}</div>; })()}
                       {on && k === "range" && <div className="acc-amt"><label>Votre montant pour « {it.label} » (FCFA)</label>
                         <input type="number" inputMode="numeric" min={it.priceMin as number} max={it.priceMax as number} step={50} value={sel[g.id][it.id]} onChange={(e) => setAmt(g, it, e.target.value)} /></div>}
                     </div>);

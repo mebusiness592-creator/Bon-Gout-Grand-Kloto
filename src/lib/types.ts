@@ -4,8 +4,8 @@ export type Role = "customer" | "staff" | "admin";
 export type ComposedDish = { id: string; name: string; description?: string; image?: string; price: number; components: string[] };
 export type Product = {
   _id: string; name: string; description?: string; price: number; promoPrice?: number | null;
-  section: Section; categoryId?: string | null; category?: string;
-  images?: string[]; imageUrl?: string; available: boolean; featured?: boolean;
+  section: Section; categoryId?: string | null; categoryIds?: string[]; category?: string;
+  images?: string[]; imageUrl?: string; available: boolean; featured?: boolean; homeFeatured?: boolean;
   format?: string; stock?: number | null; createdAt?: string;
   priceMax?: number | null; variants?: Variant[]; videos?: string[];
   optionGroups?: OptionGroup[]; composedDishes?: ComposedDish[]; allowMultipleVariants?: boolean; requireMandatoryExtra?: boolean; mealTime?: "matin" | "midi" | "soir" | null; dailyPushReference?: boolean;

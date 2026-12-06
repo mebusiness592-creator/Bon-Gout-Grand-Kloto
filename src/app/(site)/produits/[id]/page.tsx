@@ -10,7 +10,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const p = await getProduct((await params).id);
   if (!p) notFound();
-  const cat = p.categoryId ? await getCategory(p.categoryId) : null;
+  const catIds = p.categoryIds?.length ? p.categoryIds : p.categoryId ? [p.categoryId] : [];
+  const cat = catIds.length ? await getCategory(catIds[0]) : null;
   const root = p.section === "restaurant" ? "/menu" : "/produits";
   const back = cat ? `${root}/${p.section === "restaurant" ? "specialite" : "categorie"}/${cat._id}` : root;
   return (

@@ -10,6 +10,8 @@ const productBase = z.object({
   priceText: z.string().trim().min(1).max(40),
   promoPrice: z.number().int().min(0).nullable().optional(),
   categoryId: z.string().nullable().optional(),
+  categoryIds: z.array(z.string()).max(20).optional(),
+  homeFeatured: z.boolean().optional(),
   images: z.array(url).max(8).optional(),
   available: z.boolean().optional(),
   featured: z.boolean().optional(),
@@ -125,13 +127,17 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
         preset.image = preset.image || "";
       }
     }
-    if ("categoryId" in doc) {
-      if (doc.categoryId) {
-        const id = oid(doc.categoryId);
-        const cat = id ? await db.collection("categories").findOne({ _id: id, section: def.section }) : null;
-        if (!cat) return { error: "Catégorie invalide." };
-        doc.categoryId = id;
-      } else doc.categoryId = null;
+    if ("categoryId" in doc || "categoryIds" in doc) {
+      const rawIds = Array.isArray(doc.categoryIds) ? doc.categoryIds : (doc.categoryId ? [String(doc.categoryId)] : []);
+      const ids = [...new Set(rawIds.map((v) => String(v)).filter(Boolean))];
+      const objectIds = ids.map((v) => oid(v));
+      if (objectIds.some((v) => !v)) return { error: "Une spécialité sélectionnée est invalide." };
+      if (objectIds.length) {
+        const found = await db.collection("categories").countDocuments({ _id: { $in: objectIds }, section: def.section });
+        if (found !== objectIds.length) return { error: "Une spécialité sélectionnée n’existe pas." };
+      }
+      doc.categoryIds = objectIds;
+      doc.categoryId = objectIds[0] || null; // compatibilité avec les anciennes versions
     }
     if (typeof doc.promoPrice === "number" && typeof doc.price === "number" && doc.promoPrice >= doc.price) doc.promoPrice = null;
     if (mode === "create") { doc.available = doc.available ?? true; doc.images = doc.images ?? []; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString(); }

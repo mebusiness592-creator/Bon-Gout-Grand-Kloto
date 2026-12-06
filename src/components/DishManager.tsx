@@ -10,12 +10,12 @@ import type { ComposedDish, OptionGroup, OptionItem, Product } from "@/lib/types
 
 type Mode = "variant" | "sauce" | "extra";
 type Form = {
-  name: string; description: string; categoryId: string; priceMin: string; priceMax: string; promoPrice: string;
+  name: string; description: string; categoryIds: string[]; priceMin: string; priceMax: string; promoPrice: string;
   main: string; gallery: string[]; videos: string[];
   variants: OptionItem[]; sauces: OptionItem[]; extras: OptionItem[]; others: OptionGroup[];
   vMulti: boolean; sMulti: boolean; sReq: boolean; eMulti: boolean; eReq: boolean;
   requireMandatoryExtra: boolean; composedDishes: ComposedDish[];
-  mealTime: string; dailyPushReference: boolean; available: boolean; featured: boolean;
+  mealTime: string; dailyPushReference: boolean; available: boolean; featured: boolean; homeFeatured: boolean;
 };
 const newId = () => Math.random().toString(36).slice(2, 10);
 const blank = (mode: Mode): OptionItem => ({ id: newId(), label: "", description: "", image: "", priceMin: null, priceMax: null, ...(mode === "sauce" ? { free: true } : mode === "extra" ? { free: false } : {}) });
@@ -29,7 +29,7 @@ function toForm(item?: Product): Form {
   const hasVariants = find("variant").length > 0 || Boolean(legacy?.items.length);
   const imgs = item ? (item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : []) : [];
   return {
-    name: item?.name || "", description: item?.description || "", categoryId: item?.categoryId || "",
+    name: item?.name || "", description: item?.description || "", categoryIds: item?.categoryIds?.length ? item.categoryIds : (item?.categoryId ? [item.categoryId] : []),
     priceMin: item && !hasVariants ? String(item.price ?? "") : "", priceMax: item && !hasVariants && item.priceMax ? String(item.priceMax) : "", promoPrice: item && !hasVariants && item.promoPrice ? String(item.promoPrice) : "",
     main: imgs[0] || "", gallery: imgs.slice(1), videos: item?.videos || [],
     variants: find("variant").length ? find("variant") : (legacy ? legacy.items : []),
@@ -40,7 +40,7 @@ function toForm(item?: Product): Form {
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [],
-    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available !== false : true, featured: Boolean(item?.featured),
+    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available !== false : true, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
   };
 }
 
@@ -129,6 +129,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
   }, [errTick]);
   const secOf = (m: string): number | null => (/^Variante/.test(m) ? 3 : /^Sauce/.test(m) ? 4 : /^Viande/.test(m) ? 5 : /plat composé|composition|recette/i.test(m) ? 6 : /nom du plat|prix minimum du plat|prix maximum doit/i.test(m) ? 1 : /sauce/i.test(m) ? 4 : null);
   const catName = Object.fromEntries(categories.map((c) => [c._id, c.name]));
+  const homeFeaturedCount = items.filter((it) => it.homeFeatured && it._id !== editId).length;
   const set = (patch: Partial<Form>) => setF((p) => (p ? { ...p, ...patch } : p));
   const open = (it?: Product) => { setErr(""); setEditId(it?._id || null); setF(toForm(it)); };
 
@@ -167,11 +168,11 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     groups.push(...f.others.map((g) => ({ ...g, label: g.label.trim(), items: g.items.filter((x) => x.label.trim()).map((x) => ({ ...x, label: x.label.trim() })) })).filter((g) => g.label && g.items.length));
     const mn = num(f.priceMin) as number, mx = num(f.priceMax);
     const body = {
-      name: f.name.trim(), description: f.description.trim(), categoryId: f.categoryId || null,
+      name: f.name.trim(), description: f.description.trim(), categoryIds: f.categoryIds, categoryId: f.categoryIds[0] || null,
       priceText: f.variants.length ? "0" : (mx !== null && mx > mn ? `${mn}-${mx}` : String(mn)),
       promoPrice: f.variants.length ? null : num(f.promoPrice),
       images: [f.main, ...f.gallery].filter(Boolean), videos: f.videos, mealTime: f.mealTime || null, dailyPushReference: f.dailyPushReference,
-      optionGroups: groups, available: f.available, featured: f.featured,
+      optionGroups: groups, available: f.available, featured: f.featured, homeFeatured: f.homeFeatured,
       allowMultipleVariants: f.vMulti, requireMandatoryExtra: f.requireMandatoryExtra, composedDishes: f.composedDishes,
     };
     setBusy(true); setErr(""); setErrSec(null);
@@ -208,8 +209,8 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               return (
                 <tr key={it._id}>
                   <td>{productImage(it) ? <img src={productImage(it)} alt="" /> : "—"}</td>
-                  <td><strong>{it.name}</strong><div className="dchips">{n("variant") > 0 && <span className="dchip">{n("variant")} variante(s)</span>}{n("sauce") > 0 && <span className="dchip">{n("sauce")} sauce(s)</span>}{n("extra") > 0 && <span className="dchip">{n("extra")} accompagnement(s)</span>}{it.composedDishes?.length ? <span className="dchip">{it.composedDishes.length} recette(s) composée(s)</span> : null}</div></td>
-                  <td>{(it.categoryId && catName[it.categoryId]) || it.category || "—"}</td>
+                  <td><strong>{it.name}</strong>{it.homeFeatured && <span className="dchip" style={{ marginLeft: ".35rem", color: "#a16207" }}>⭐ Vedette accueil</span>}<div className="dchips">{n("variant") > 0 && <span className="dchip">{n("variant")} variante(s)</span>}{n("sauce") > 0 && <span className="dchip">{n("sauce")} sauce(s)</span>}{n("extra") > 0 && <span className="dchip">{n("extra")} accompagnement(s)</span>}{it.composedDishes?.length ? <span className="dchip">{it.composedDishes.length} recette(s) composée(s)</span> : null}</div></td>
+                  <td>{(it.categoryIds?.length ? it.categoryIds : it.categoryId ? [it.categoryId] : []).map((id) => catName[id]).filter(Boolean).join(", ") || it.category || "—"}</td>
                   <td>{g.some((x) => x.role === "variant" && x.items.length > 0) ? "Selon variante" : priceLabel(it)}</td><td>{it.available ? "Oui" : "Non"}</td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                     <button className="btn btn-sm btn-light" onClick={() => toggle(it)}>{it.available ? "Désactiver" : "Activer"}</button>{" "}
@@ -231,8 +232,12 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               <Section n={1} force={errSec === 1 ? errTick : 0} title="Informations et prix" hint="Nom, description, spécialité, prix" open>
                 <label htmlFor="d-name">Nom du plat *</label><input id="d-name" value={f.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Ex. : nom du plat" required />
                 <label htmlFor="d-desc">Description</label><textarea id="d-desc" rows={3} value={f.description} maxLength={2000} onChange={(e) => set({ description: e.target.value })} />
-                <label htmlFor="d-cat">Spécialité</label>
-                <select id="d-cat" value={f.categoryId} onChange={(e) => set({ categoryId: e.target.value })}><option value="">—</option>{categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}</select>
+                <label>Spécialités (vous pouvez en choisir plusieurs)</label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: ".45rem", padding: ".7rem", border: "1px solid var(--line)", borderRadius: 12, background: "#fffdf9" }}>
+                  {categories.map((c) => <label key={c._id} className="check" style={{ margin: 0 }}><input type="checkbox" checked={f.categoryIds.includes(c._id)} onChange={(e) => set({ categoryIds: e.target.checked ? [...f.categoryIds, c._id] : f.categoryIds.filter((id) => id !== c._id) })} /><span>{c.name}</span></label>)}
+                  {!categories.length && <small className="muted">Aucune spécialité créée pour le moment.</small>}
+                </div>
+                <div className="check" style={{ marginTop: ".45rem" }}><input id="d-home-ft" type="checkbox" checked={f.homeFeatured} disabled={!f.homeFeatured && homeFeaturedCount >= 4} onChange={(e) => set({ homeFeatured: e.target.checked })} /><label htmlFor="d-home-ft"><strong>⭐ Mettre ce plat en vedette sur l’accueil</strong>{!f.homeFeatured && homeFeaturedCount >= 4 ? <small className="muted">Maximum de 4 plats déjà sélectionnés. Désélectionnez-en un autre.</small> : <small className="muted">Maximum 4 plats. Si moins de 4 sont choisis, les places restantes seront complétées automatiquement.</small>}</label></div>
                 {f.variants.length === 0 ? <>
                   <div className="dgrid three">
                     <div><label htmlFor="d-min">Prix minimum (FCFA) *</label><input id="d-min" type="number" min={0} step={50} value={f.priceMin} onChange={(e) => set({ priceMin: e.target.value })} required /></div>
@@ -290,6 +295,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 </div>
                 <div className="check" style={{ marginTop: ".8rem" }}><input id="d-av" type="checkbox" checked={f.available} onChange={(e) => set({ available: e.target.checked })} /><label htmlFor="d-av">Disponible à la commande</label></div>
                 <div className="check"><input id="d-ft" type="checkbox" checked={f.featured} onChange={(e) => set({ featured: e.target.checked })} /><label htmlFor="d-ft">Mettre en avant (plat populaire)</label></div>
+
                 <label htmlFor="d-meal">Moment de la journée (notifications automatiques)</label>
                 <select id="d-meal" value={f.mealTime} onChange={(e) => set({ mealTime: e.target.value })}><option value="">— Non utilisé —</option><option value="matin">Petit-déjeuner (matin)</option><option value="midi">Déjeuner (midi)</option><option value="soir">Dîner (soir)</option></select>
                 <div className="check" style={{ marginTop: ".55rem" }}><input id="d-push-reference" type="checkbox" checked={f.dailyPushReference} onChange={(e) => set({ dailyPushReference: e.target.checked })} /><label htmlFor="d-push-reference"><strong>Utiliser ce plat comme image de référence des notifications push quotidiennes</strong></label></div>
