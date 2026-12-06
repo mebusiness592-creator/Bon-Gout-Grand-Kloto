@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { ObjectId } from "mongodb";
 import { getDb, oid } from "@/lib/db";
 import { guard, json } from "@/lib/guard";
 import { prepare, RESOURCES } from "@/lib/resources";
@@ -37,8 +38,9 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   if (def.section) filter.section = def.section;
   const res = await db.collection(def.collection).deleteOne(filter);
   if (def.collection === "categories") {
-    await db.collection("products").updateMany({ categoryId: _id }, { $set: { categoryId: null } });
-    await db.collection("products").updateMany({ categoryIds: _id }, { $pull: { categoryIds: _id } });
+    const products = db.collection<{ categoryId?: ObjectId | null; categoryIds?: ObjectId[] }>("products");
+    await products.updateMany({ categoryId: _id }, { $set: { categoryId: null } });
+    await products.updateMany({ categoryIds: _id }, { $pull: { categoryIds: _id } });
   }
   return res.deletedCount ? json({ ok: true }) : json({ error: "Élément introuvable." }, 404);
 }
