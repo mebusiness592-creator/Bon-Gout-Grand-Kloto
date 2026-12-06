@@ -1,5 +1,6 @@
+
 import { z } from "zod";
-import { Db } from "mongodb";
+import { Db, ObjectId } from "mongodb";
 import { oid } from "./db";
 import { PLACEMENTS } from "./labels";
 
@@ -131,13 +132,26 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
       const rawIds = Array.isArray(doc.categoryIds) ? doc.categoryIds : (doc.categoryId ? [String(doc.categoryId)] : []);
       const ids = [...new Set(rawIds.map((v) => String(v)).filter(Boolean))];
       const objectIds = ids.map((v) => oid(v));
-      if (objectIds.some((v) => !v)) return { error: "Une spécialité sélectionnée est invalide." };
-      if (objectIds.length) {
-        const found = await db.collection("categories").countDocuments({ _id: { $in: objectIds }, section: def.section });
-        if (found !== objectIds.length) return { error: "Une spécialité sélectionnée n’existe pas." };
+
+      // Sépare les ObjectId valides des valeurs nulles pour satisfaire TypeScript.
+      const validObjectIds = objectIds.filter((v): v is ObjectId => v !== null);
+
+      if (validObjectIds.length !== objectIds.length) {
+        return { error: "Une spécialité sélectionnée est invalide." };
       }
-      doc.categoryIds = objectIds;
-      doc.categoryId = objectIds[0] || null; // compatibilité avec les anciennes versions
+
+      if (validObjectIds.length) {
+        const found = await db.collection("categories").countDocuments({
+          _id: { $in: validObjectIds },
+          section: def.section,
+        });
+        if (found !== validObjectIds.length) {
+          return { error: "Une spécialité sélectionnée n’existe pas." };
+        }
+      }
+
+      doc.categoryIds = validObjectIds;
+      doc.categoryId = validObjectIds[0] || null; // compatibilité avec les anciennes versions
     }
     if (typeof doc.promoPrice === "number" && typeof doc.price === "number" && doc.promoPrice >= doc.price) doc.promoPrice = null;
     if (mode === "create") { doc.available = doc.available ?? true; doc.images = doc.images ?? []; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString(); }
