@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
       passwordHash: await bcrypt.hash(d.password, 12), role: "customer", active: true, createdAt: new Date().toISOString(),
     });
     await createSession(res.insertedId.toString());
-    await notify({ audience: "admin", title: "Nouvelle inscription", message: `${d.firstName} ${d.lastName} (${d.email})`, type: "user" });
+    await notify({ audience: "admin", title: "Nouvel utilisateur inscrit", message: `Un nouveau client vient de créer son compte. Nom : ${d.firstName} ${d.lastName}. E-mail : ${d.email}.`, type: "user" });
     await notify({ audience: "user", userId: res.insertedId.toString(), title: "Bienvenue !", message: "Votre compte est créé. Vous pouvez maintenant commander et suivre vos commandes ici.", type: "info" });
     return json({ ok: true, role: "customer" });
   } catch {

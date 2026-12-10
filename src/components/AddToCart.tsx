@@ -9,7 +9,7 @@ export function AddToCart({ id, name, price, image, section, available, withQty 
   const [qty, setQty] = useState(1);
   const [done, setDone] = useState(false);
   if (!available) return <button className="btn btn-ghost btn-sm" disabled>Indisponible</button>;
-  const click = () => { add({ productId: id, name, price, image, section }, qty); setDone(true); setTimeout(() => setDone(false), 1600); };
+  const click = () => { if (add({ productId: id, name, price, image, section }, qty)) { setDone(true); setTimeout(() => setDone(false), 1600); } };
   return (
     <div style={{ display: "flex", gap: ".6rem", alignItems: "center", flexWrap: "wrap" }}>
       {withQty && (

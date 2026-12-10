@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PasswordInput } from "./PasswordInput";
+import { useCart } from "./CartProvider";
 
 async function post(url: string, body: unknown) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -11,17 +12,20 @@ async function post(url: string, body: unknown) {
 }
 function destination(role: string) {
   const next = new URLSearchParams(window.location.search).get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : role === "customer" ? "/mon-compte" : "/admin";
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : role === "customer" ? "/mon-compte" : "/admin";
 }
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextQuery = searchParams.toString();
+  const { setAuthenticated } = useCart();
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr("");
     const { ok, d } = await post("/api/auth/login", { email, password });
-    if (ok) { router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Connexion impossible."); setBusy(false); }
+    if (ok) { setAuthenticated(true); router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Connexion impossible."); setBusy(false); }
   }
   return (
     <form className="form panel" onSubmit={submit}>
@@ -32,13 +36,16 @@ export function LoginForm() {
       <PasswordInput name="password" label="Mot de passe" value={password} onChange={setPassword} autoComplete="current-password" />
       <p style={{ textAlign: "right", fontSize: ".85rem" }}><Link href="/mot-de-passe-oublie">Mot de passe oublié ?</Link></p>
       <button className="btn btn-primary" style={{ width: "100%" }} disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
-      <p className="center muted" style={{ fontSize: ".9rem" }}>Pas encore de compte ? <Link href="/inscription">Créer un compte</Link></p>
+      <p className="center muted" style={{ fontSize: ".9rem" }}>Pas encore de compte ? <Link href={`/inscription${nextQuery ? `?${nextQuery}` : ""}`}>Créer un compte</Link></p>
     </form>
   );
 }
 
 export function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextQuery = searchParams.toString();
+  const { setAuthenticated } = useCart();
   const [f, setF] = useState({ lastName: "", firstName: "", phone: "", email: "", password: "", confirmPassword: "" });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
@@ -47,7 +54,7 @@ export function RegisterForm() {
     if (f.password !== f.confirmPassword) return setErr("Les mots de passe ne correspondent pas.");
     setBusy(true);
     const { ok, d } = await post("/api/auth/register", f);
-    if (ok) { router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Inscription impossible."); setBusy(false); }
+    if (ok) { setAuthenticated(true); router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Inscription impossible."); setBusy(false); }
   }
   return (
     <form className="form panel" onSubmit={submit}>
@@ -62,7 +69,7 @@ export function RegisterForm() {
       <PasswordInput name="pw1" label="Mot de passe (8 caractères minimum)" value={f.password} onChange={set("password")} autoComplete="new-password" />
       <PasswordInput name="pw2" label="Confirmer le mot de passe" value={f.confirmPassword} onChange={set("confirmPassword")} autoComplete="new-password" />
       <button className="btn btn-primary" style={{ width: "100%", marginTop: "1rem" }} disabled={busy}>{busy ? "Création…" : "Créer mon compte"}</button>
-      <p className="center muted" style={{ fontSize: ".9rem" }}>Déjà inscrit ? <Link href="/connexion">Se connecter</Link></p>
+      <p className="center muted" style={{ fontSize: ".9rem" }}>Déjà inscrit ? <Link href={`/connexion${nextQuery ? `?${nextQuery}` : ""}`}>Se connecter</Link></p>
     </form>
   );
 }

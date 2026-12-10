@@ -9,6 +9,7 @@ import { effectivePrice } from "@/lib/pricing";
 import { groupsOf, itemKind } from "@/lib/options";
 import type { OrderOption } from "@/lib/types";
 import { notify } from "@/lib/notify";
+import { maskedOrderReference, orderItemsLabel } from "@/lib/notificationMessages";
 
 const schema = z.object({
   customerName: z.string().trim().min(2).max(100),
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
   if (data.paymentMethod === "ussd" && !data.operator) return json({ error: "Choisissez votre opérateur mobile money." }, 400);
   try {
     const [db, settings, user] = await Promise.all([getDb(), getSettings(), getCurrentUser()]);
+    if (!user) return json({ error: "Connectez-vous ou créez un compte pour confirmer votre commande." }, 401);
     if (data.paymentMethod === "ussd" && !settings.allowUssd) return json({ error: "Le paiement mobile est momentanément indisponible." }, 400);
     if (data.paymentMethod === "delivery" && !settings.allowCod) return json({ error: "Le paiement à la livraison est momentanément indisponible." }, 400);
 
@@ -149,11 +151,11 @@ export async function POST(req: NextRequest) {
     };
     const res = await db.collection("orders").insertOne(order);
     const id = res.insertedId.toString();
-    if (settings.notifyNewOrders) await notify({ audience: "admin", title: "Nouvelle commande", message: `Commande ${order.reference} – ${order.customerName}`, orderId: id, type: "order", image: (items[0]?.image as string | null) || null });
+    if (settings.notifyNewOrders) await notify({ audience: "admin", title: "Nouvelle commande", message: `${order.customerName} a commandé : ${orderItemsLabel(items as { name?: string }[])}. Réf. ${maskedOrderReference(order.reference)}.`, orderId: id, type: "order", image: (items[0]?.image as string | null) || null });
     for (const p of products) {
       if (typeof p.stock === "number" && p.stock - (qtyByProduct.get(p._id.toString()) as number) <= 3) await notify({ audience: "admin", title: "Stock faible", message: `« ${p.name} » : il reste ${Math.max(0, p.stock - (qtyByProduct.get(p._id.toString()) as number))} en stock.`, type: "stock" });
     }
-    if (user) await notify({ audience: "user", userId: user.id, title: "Commande reçue", message: `Votre commande ${order.reference} a bien été enregistrée.`, orderId: id, type: "order", image: (items[0]?.image as string | null) || null });
+    await notify({ audience: "user", userId: user.id, title: "Commande bien reçue", message: `Nous avons bien reçu votre commande de ${orderItemsLabel(items as { name?: string }[])} (réf. ${maskedOrderReference(order.reference)}). Notre équipe la prépare avec attention.`, orderId: id, type: "order", image: (items[0]?.image as string | null) || null });
     return json({ id, reference: order.reference, token: order.accessToken });
   } catch {
     return json({ error: "Impossible d'enregistrer la commande." }, 500);

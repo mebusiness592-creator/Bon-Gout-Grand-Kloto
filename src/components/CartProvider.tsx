@@ -6,18 +6,20 @@ export type CartOption = { groupId: string; groupLabel: string; itemId: string; 
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
 export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
-  lines: CartLine[]; count: number; subtotal: number; ready: boolean;
-  add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => void;
+  lines: CartLine[]; count: number; subtotal: number; ready: boolean; setAuthenticated: (value: boolean) => void;
+  add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => boolean;
   setQty: (lineId: string, qty: number) => void; remove: (lineId: string) => void; clear: () => void;
 };
 const CartContext = createContext<Ctx | null>(null);
 const KEY = "bg_cart_v3";
 
-export function CartProvider({ children }: { children: React.ReactNode }) {
+export function CartProvider({ children, authenticated }: { children: React.ReactNode; authenticated: boolean }) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(authenticated);
+  useEffect(() => { setIsAuthenticated(authenticated); }, [authenticated]);
   useEffect(() => {
-    try { const raw = localStorage.getItem(KEY); if (raw) setLines(JSON.parse(raw)); } catch { /* panier vide */ }
+    try { const raw = localStorage.getItem(KEY); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) setLines(parsed); } } catch { /* panier vide */ }
     setReady(true);
   }, []);
   useEffect(() => { if (ready) try { localStorage.setItem(KEY, JSON.stringify(lines)); } catch { /* ignoré */ } }, [lines, ready]);
@@ -25,17 +27,28 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const add = useCallback((l: Omit<CartLine, "quantity" | "lineId">, qty = 1) => {
     const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
     const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
-    setLines((prev) => {
-      const found = prev.find((x) => x.lineId === lineId);
-      if (found) return prev.map((x) => x.lineId === lineId ? { ...x, quantity: Math.min(30, x.quantity + qty) } : x);
-      return [...prev, { ...l, lineId, quantity: Math.min(30, qty) }];
-    });
-  }, []);
+    let current = lines;
+    if (!ready && typeof window !== "undefined") {
+      try { const raw = localStorage.getItem(KEY); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) current = parsed as CartLine[]; } } catch { /* panier vide */ }
+    }
+    const found = current.find((x) => x.lineId === lineId);
+    const next = found
+      ? current.map((x) => x.lineId === lineId ? { ...x, quantity: Math.min(30, x.quantity + qty) } : x)
+      : [...current, { ...l, lineId, quantity: Math.min(30, qty) }];
+    setLines(next);
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* panier conservé en mémoire si le stockage est indisponible */ }
+    if (!isAuthenticated && typeof window !== "undefined") {
+      const nextPath = `${window.location.pathname}${window.location.search}`;
+      window.location.assign(`/connexion?next=${encodeURIComponent(nextPath)}`);
+      return false;
+    }
+    return true;
+  }, [isAuthenticated, lines, ready]);
   const setQty = useCallback((id: string, qty: number) => setLines((p) => qty <= 0 ? p.filter((x) => x.lineId !== id) : p.map((x) => x.lineId === id ? { ...x, quantity: Math.min(30, qty) } : x)), []);
   const remove = useCallback((id: string) => setLines((p) => p.filter((x) => x.lineId !== id)), []);
   const clear = useCallback(() => setLines([]), []);
   const value = useMemo<Ctx>(() => ({
-    lines, ready, add, setQty, remove, clear,
+    lines, ready, add, setQty, remove, clear, setAuthenticated: setIsAuthenticated,
     count: lines.reduce((s, x) => s + x.quantity, 0),
     subtotal: lines.reduce((s, x) => s + x.quantity * x.price, 0),
   }), [lines, ready, add, setQty, remove, clear]);

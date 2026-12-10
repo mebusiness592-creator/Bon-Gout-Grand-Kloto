@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { CartProvider } from "@/components/CartProvider";
+import { getCurrentUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: { default: "Bon Goût du Grand Kloto — Restaurant & produits locaux", template: "%s | Bon Goût du Grand Kloto" },
@@ -9,10 +10,11 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: "#b91c1c", width: "device-width", initialScale: 1 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <html lang="fr">
-      <body><CartProvider>{children}</CartProvider></body>
+      <body><CartProvider authenticated={Boolean(user)}>{children}</CartProvider></body>
     </html>
   );
 }

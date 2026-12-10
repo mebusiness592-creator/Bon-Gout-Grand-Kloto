@@ -70,6 +70,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
       body: JSON.stringify({ ...f, paymentMethod: pay, operator: pay === "ussd" ? operator : undefined, location: loc, items: lines.map((l) => ({ productId: l.productId, unitPrice: l.baseUnit, composedDishId: l.composedDishId, quantity: l.quantity, options: (l.options || []).map((o) => ({ groupId: o.groupId, itemId: o.itemId, amount: o.amount })) })) }),
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { router.replace(`/connexion?next=${encodeURIComponent("/commande")}`); return; }
     if (!r.ok) { setErr(d.error || "Commande impossible."); setBusy(false); return; }
     clear();
     router.push(`/commande/${d.id}?t=${d.token}`);

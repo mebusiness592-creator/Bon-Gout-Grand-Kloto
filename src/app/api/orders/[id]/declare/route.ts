@@ -3,6 +3,7 @@ import { getDb, oid } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { json, sameOrigin } from "@/lib/guard";
 import { notify } from "@/lib/notify";
+import { maskedOrderReference, orderItemsLabel } from "@/lib/notificationMessages";
 
 /** Le client déclare avoir lancé le paiement. Cela ne valide PAS le paiement : statut « en attente de vérification ». */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -21,6 +22,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     $set: { paymentStatus: "awaiting_verification", operator },
     $push: { history: { at: new Date().toISOString(), by: "client", field: "paymentStatus", from: "pending", to: "awaiting_verification" } } as never,
   });
-  await notify({ audience: "admin", title: "Paiement à vérifier", message: `Le client annonce un paiement pour ${order.reference}.`, orderId: _id.toString(), type: "payment", image: (order.items?.[0] as { image?: string } | undefined)?.image || null });
+  await notify({ audience: "admin", title: "Paiement à vérifier", message: `${order.customerName} a signalé un paiement pour ${orderItemsLabel((order.items || []) as { name?: string }[])}. Réf. ${maskedOrderReference(String(order.reference))}.`, orderId: _id.toString(), type: "payment", image: (order.items?.[0] as { image?: string } | undefined)?.image || null });
   return json({ ok: true });
 }

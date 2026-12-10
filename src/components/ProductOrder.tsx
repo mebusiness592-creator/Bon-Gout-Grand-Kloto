@@ -60,8 +60,7 @@ export function ProductOrder({ p }: { p: Product }) {
     setMsg("");
     if (orderMode === "ready") {
       if (!selectedPreset) return fail("Choisissez un plat déjà composé.", "presets");
-      add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty);
-      setDone(true); setTimeout(() => setDone(false), 1800); return;
+      if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
     if (range && (!Number.isInteger(dishUnit) || dishUnit < p.price || dishUnit > (p.priceMax as number))) return fail(`Entrez un montant entre ${fcfa(p.price)} et ${fcfa(p.priceMax as number)}.`, "dish");
@@ -81,8 +80,7 @@ export function ProductOrder({ p }: { p: Product }) {
       if (!mandatoryItems.length || !mandatorySelected) return fail("Veuillez choisir au moins un accompagnement obligatoire (viande ou poisson).", groups.find((g) => g.role === "extra")?.id);
     }
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
-    add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty);
-    setDone(true); setTimeout(() => setDone(false), 1800);
+    if (add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}
 .pd-media{position:relative;width:100%;aspect-ratio:16/10;max-height:230px;border-radius:16px;overflow:hidden;background:var(--sand)}
@@ -121,7 +119,7 @@ export function ProductOrder({ p }: { p: Product }) {
   return (
     <div className="pd">
       <style dangerouslySetInnerHTML={{ __html: PD_CSS }} />
-      <div className="pd-media">{media.length ? <Slides images={media} allowSound /> : <div className="ph">{p.section === "restaurant" ? "🍛" : "🌴"}</div>}</div>
+      <div className="pd-media">{media.length ? <Slides images={media} allowSound expandVideo /> : <div className="ph">{p.section === "restaurant" ? "🍛" : "🌴"}</div>}</div>
 
       <div className="pd-main">
         <h1 className="pd-title">{p.name}</h1>

@@ -4,6 +4,7 @@ import { getDb, oid } from "@/lib/db";
 import { guard, json } from "@/lib/guard";
 import { notify } from "@/lib/notify";
 import { DELIVERY_STATUS, ORDER_STATUS, PAYMENT_STATUS } from "@/lib/labels";
+import { maskedOrderReference, orderItemsLabel, orderStatusMessage } from "@/lib/notificationMessages";
 
 const schema = z.object({
   status: z.enum(Object.keys(ORDER_STATUS) as [string, ...string[]]).optional(),
@@ -50,10 +51,21 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if (order.userId) {
     const parts: string[] = [];
-    if (set.status) parts.push(`statut : ${ORDER_STATUS[set.status as string]}`);
-    if (set.paymentStatus) parts.push(`paiement : ${PAYMENT_STATUS[set.paymentStatus as string]}`);
-    if (set.deliveryStatus) parts.push(`livraison : ${DELIVERY_STATUS[set.deliveryStatus as string]}`);
-    if (parts.length) await notify({ audience: "user", userId: order.userId, title: `Commande ${order.reference}`, message: parts.join(" · "), orderId: _id.toString(), type: "order", image: ((order.items || [])[0] as { image?: string } | undefined)?.image || null });
+    if (set.status) parts.push(orderStatusMessage("status", String(set.status)));
+    if (set.paymentStatus) parts.push(orderStatusMessage("paymentStatus", String(set.paymentStatus)));
+    if (set.deliveryStatus) parts.push(orderStatusMessage("deliveryStatus", String(set.deliveryStatus)));
+    if (parts.length) {
+      const items = (order.items || []) as { name?: string; image?: string }[];
+      await notify({
+        audience: "user",
+        userId: String(order.userId),
+        title: "Mise à jour de votre commande",
+        message: `${orderItemsLabel(items)} · Réf. ${maskedOrderReference(String(order.reference))}. ${parts.join(" ")}`,
+        orderId: _id.toString(),
+        type: "order",
+        image: items[0]?.image || null,
+      });
+    }
   }
   return json({ ok: true });
 }
