@@ -4,7 +4,7 @@ import type { Section } from "@/lib/types";
 
 export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number; free?: boolean };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { portionFormatId?: string; portionFormatName?: string; portionCount?: number; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
+export type CartLine = { portionFormatId?: string; portionFormatName?: string; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean; setAuthenticated: (value: boolean) => void;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => boolean;
@@ -12,7 +12,7 @@ type Ctx = {
   setQty: (lineId: string, qty: number) => void; remove: (lineId: string) => void; clear: () => void;
 };
 const CartContext = createContext<Ctx | null>(null);
-const KEY = "bg_cart_v3";
+const KEY = "bg_cart_v4";
 
 export function CartProvider({ children, authenticated }: { children: React.ReactNode; authenticated: boolean }) {
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -34,7 +34,7 @@ export function CartProvider({ children, authenticated }: { children: React.Reac
     let next = [...current];
     for (const l of items) {
       const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
-      const lineId = l.portionFormatId ? `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${l.portionFormatId}:${l.portionCount ?? 1}` : `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
+      const lineId = l.portionFormatId ? `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${l.portionFormatId}` : `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
       const found = next.find((x) => x.lineId === lineId);
       next = found
         ? next.map((x) => x.lineId === lineId ? { ...x, quantity: Math.min(30, x.quantity + qty) } : x)

@@ -70,3 +70,13 @@ Le ZIP repart du projet complet déjà amélioré, et conserve les modifications
 5. Lancer `npm run build` avant le déploiement.
 
 Aucun secret réel n'est inclus. Les dossiers `node_modules` et `.next` ne sont pas inclus dans l'archive. Les fichiers d'origine sont conservés.
+
+
+## Simplification des formats de portions (17/12/2026)
+- Suppression de toute quantité propre au format de portion : le client sélectionne uniquement un ou plusieurs formats.
+- Le prix fixe de chaque format sélectionné est ajouté une seule fois au prix de la configuration ; la quantité générale du plat reste indépendante.
+- Présentation du sélecteur de formats resserrée, discrète et adaptée aux petits écrans.
+- Suppression du compteur de portions dans le panier et à la validation ; le serveur vérifie toujours le format choisi et recalcule son prix depuis la base.
+- Restauration du composant d’affichage des détails de commande (`OrderBlocks.tsx`) depuis l’archive ancienne fournie par l’utilisateur. Les formats sélectionnés sont présentés comme un choix distinct « Format de portion » dans le détail de la commande.
+- Aucun autre fichier fonctionnel n’a été volontairement modifié pour cette demande.
+- Vérification : intégrité ZIP et contrôles statiques effectués ; compilation Next.js complète non confirmée dans cet environnement.

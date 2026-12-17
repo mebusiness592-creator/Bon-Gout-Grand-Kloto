@@ -64,17 +64,13 @@ export function OrderItemBlock({ i }: { i: OrderItem }) {
     <div className="ocard">
       <div className="ocard-h">
         {i.image ? <img src={i.image} alt={i.name} /> : <div className="ph">🍽️</div>}
-        <div><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité générale : <strong>{i.quantity}</strong></div>{i.portionFormat && <div className="muted">Total des portions : <strong>{(i.portionCount || 1) * i.quantity}</strong></div>}</div>
+        <div><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité : <strong>{i.quantity}</strong></div></div>
         <div style={{ textAlign: "right" }}><div className="muted" style={{ fontSize: ".75rem" }}>Total du plat</div><strong>{fcfa(i.quantity * i.unitPrice)}</strong></div>
       </div>
       <div className="ocard-b">
         {i.composedDish ? <div className="osec"><h5>Plat déjà composé par le restaurant</h5><strong>{i.composedDish.name}</strong>{i.composedDish.description && <small>{i.composedDish.description}</small>}<ul style={{ margin: ".3rem 0", paddingLeft: "1.2rem" }}>{i.composedDish.components.map((c, k) => <li key={k}>{c}</li>)}</ul><div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><strong>Prix du plat complet</strong><span className="tagpaid">{fcfa(i.composedDish.price)}</span></div>{i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix unitaire : {fcfa(i.unitPrice)} × {i.quantity}</div>}</div> : <>
-        <div className="osec"><h5>Plat et configuration choisie</h5>
-          {variants.length > 0 && <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>Variante : <strong>{variants.map((v) => v.label).join(", ")}</strong>{variants[0]?.description && <small>{variants[0].description}</small>}</span></div>}
-          {i.portionFormat && <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>Format : <strong>{i.portionFormat.name}</strong><small>Prix par portion : {fcfa(i.portionFormat.price)}</small></span><span className="tagpaid">{i.portionCount || 1} portion(s) × {fcfa(i.portionFormat.price)}</span></div>}
-          <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{i.portionFormat ? "Montant des portions par configuration" : variants.length ? "Montant de la variante / du plat" : "Montant du plat"}</span><span className="tagpaid">{fcfa(dish)}</span></div>
-          {i.portionFormat && <div className="muted" style={{ fontSize: ".82rem" }}>Portions par configuration : <strong>{i.portionCount || 1}</strong> · Quantité de configurations : <strong>{i.quantity}</strong> · Total : <strong>{(i.portionCount || 1) * i.quantity} portions</strong></div>}
-        </div>
+        <div className="osec"><h5>Plat</h5>
+          <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{variants.length ? <>Variantes : <strong>{variants.map((v) => v.label).join(", ")}</strong></> : <>Montant du plat</>}{variants[0]?.description && <small>{variants[0].description}</small>}</span><span className="tagpaid">{fcfa(dish)}</span></div></div>
         {sauces.length > 0 && <div className="osec"><h5>Sauces</h5>{sauces.map((o, k) => <Row key={k} o={o} />)}</div>}
         {extras.length > 0 && <div className="osec"><h5>Viandes, poissons et accompagnements</h5>{extras.map((o, k) => <Row key={k} o={o} />)}</div>}
         {groupsOther.map((g) => <div className="osec" key={g}><h5>{g}</h5>{others.filter((o) => o.groupLabel === g).map((o, k) => <Row key={k} o={o} />)}</div>)}
