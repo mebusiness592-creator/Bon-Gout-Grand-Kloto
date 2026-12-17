@@ -31,3 +31,9 @@
 ## Préservation
 
 Le travail a été effectué directement sur le dernier ZIP complet fourni précédemment. Les autres fichiers et fonctionnalités du projet ont été conservés. Aucun dépôt GitHub n'a été utilisé.
+
+## Retouches supplémentaires
+- Les nouveaux plats sont désormais disponibles par défaut à leur création. Les plats déjà désactivés conservent leur état lors d’une modification.
+- L’image principale est obligatoire dans le formulaire et l’API refuse également la création d’un plat sans image principale.
+- La bannière d’accueil récupère maintenant tous les médias affectés à l’emplacement « accueil-restaurant », sans limite artificielle de 10 images.
+- Aucun menu, bouton de menu ou élément de navigation n’a été supprimé ou modifié.

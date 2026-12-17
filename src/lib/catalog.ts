@@ -54,9 +54,11 @@ export async function getProduct(id: string): Promise<Product | null> {
   if (!_id) return null;
   try { const d = await (await getDb()).collection("products").findOne({ _id }); return d ? plain(d) : null; } catch { return null; }
 }
-export async function getMedia(placement?: string, limit = 12): Promise<MediaItem[]> {
+export async function getMedia(placement?: string, limit?: number): Promise<MediaItem[]> {
   try {
     const f = placement ? { placement } : {};
-    return plain(await (await getDb()).collection("media").find(f).sort({ createdAt: -1 }).limit(limit).toArray());
+    let cursor = (await getDb()).collection("media").find(f).sort({ createdAt: -1 });
+    if (typeof limit === "number" && limit > 0) cursor = cursor.limit(limit);
+    return plain(await cursor.toArray());
   } catch { return []; }
 }

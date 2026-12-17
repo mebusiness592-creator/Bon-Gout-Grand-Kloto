@@ -161,7 +161,11 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
       doc.categoryId = validObjectIds[0] || null; // compatibilité avec les anciennes versions
     }
     if (typeof doc.promoPrice === "number" && typeof doc.price === "number" && doc.promoPrice >= doc.price) doc.promoPrice = null;
-    if (mode === "create") { doc.available = doc.available ?? false; doc.images = doc.images ?? []; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString(); }
+    if (mode === "create") {
+      const images = Array.isArray(doc.images) ? doc.images as string[] : [];
+      if (!images.length || !images[0]) return { error: "Ajoutez une image principale du plat avant de l’enregistrer." };
+      doc.available = doc.available ?? true; doc.images = images; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString();
+    }
   }
   if (def.collection === "categories" && mode === "create") doc.order = doc.order ?? 0;
   if (def.collection === "media" && mode === "create") doc.createdAt = new Date().toISOString();

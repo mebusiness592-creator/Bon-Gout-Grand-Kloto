@@ -40,7 +40,7 @@ function toForm(item?: Product): Form {
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [], portionFormatsEnabled: Boolean(item?.portionFormats?.length), portionFormats: item?.portionFormats || [],
-    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available !== false : false, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
+    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available !== false : true, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
   };
 }
 
@@ -134,7 +134,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     const t = setTimeout(() => errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
     return () => clearTimeout(t);
   }, [errTick]);
-  const secOf = (m: string): number | null => (/^Variante/.test(m) ? 3 : /^Sauce/.test(m) ? 4 : /^Viande/.test(m) ? 5 : /plat composé|composition|recette/i.test(m) ? 6 : /nom du plat|prix minimum du plat|prix maximum doit/i.test(m) ? 1 : /sauce/i.test(m) ? 4 : null);
+  const secOf = (m: string): number | null => (/image principale/i.test(m) ? 2 : /^Variante/.test(m) ? 3 : /^Sauce/.test(m) ? 4 : /^Viande/.test(m) ? 5 : /plat composé|composition|recette/i.test(m) ? 6 : /nom du plat|prix minimum du plat|prix maximum doit/i.test(m) ? 1 : /sauce/i.test(m) ? 4 : null);
   const catName = Object.fromEntries(categories.map((c) => [c._id, c.name]));
   const homeFeaturedCount = items.filter((it) => it.homeFeatured && it._id !== editId).length;
   const set = (patch: Partial<Form>) => setF((p) => (p ? { ...p, ...patch } : p));
@@ -142,6 +142,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
 
   function check(x: Form): string {
     if (x.name.trim().length < 2) return "Indiquez le nom du plat.";
+    if (!x.main || isVideo(x.main)) return "Ajoutez une image principale du plat avant de l’enregistrer.";
     const mn = num(x.priceMin), mx = num(x.priceMax);
     if (!x.variants.length) {
       if (mn === null) return "Indiquez le prix minimum du plat.";
@@ -268,13 +269,13 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               </Section>
 
               <Section n={2} force={errSec === 2 ? errTick : 0} title="Photos et vidéo" hint="Image principale, galerie, vidéo facultative" count={(f.main ? 1 : 0) + f.gallery.length + f.videos.length} open>
-                <label>Image principale</label>
+                <label>Image principale *</label>
                 <ImageUploader max={1} value={f.main && !isVideo(f.main) ? [f.main] : []} onChange={(v) => set({ main: v[0] || "" })} />
                 <label>Galerie de photos</label>
                 <ImageUploader max={7} value={f.gallery} onChange={(v) => set({ gallery: v })} />
                 <label>Vidéo (facultatif)</label>
                 <ImageUploader videoOnly max={4} value={f.videos} onChange={(v) => set({ videos: v })} />
-                <small className="muted">L&apos;image principale, la galerie et la vidéo défilent automatiquement sur la fiche du plat. Vidéo : MP4, WebM ou MOV, 80 Mo maximum.</small>
+                <small className="muted">L’image principale est obligatoire pour enregistrer le plat. La galerie et la vidéo restent facultatives. L&apos;image principale, la galerie et la vidéo défilent automatiquement sur la fiche du plat. Vidéo : MP4, WebM ou MOV, 80 Mo maximum.</small>
               </Section>
 
               <Section n={3} force={errSec === 3 ? errTick : 0} title="Formats, portions et variantes" hint={f.name.trim() ? `Formats ou variantes possibles de ${f.name.trim()}` : "Ajoutez les formats, portions ou variantes de ce plat"} count={f.variants.length} open={f.variants.length > 0}>

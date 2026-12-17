@@ -25,7 +25,7 @@ export default async function Home() {
   const [s, guide, cats, featured, heroMedia] = await Promise.all([
     getSettings(), getGuide(), getCategories("restaurant"),
     getHomeFeaturedProducts(),
-    getMedia("accueil-restaurant", 10),
+    getMedia("accueil-restaurant"),
   ]);
   const hero = heroMedia.map((m) => m.url);
   const hasGuide = Boolean(guide.video) || guide.steps.length > 0;
