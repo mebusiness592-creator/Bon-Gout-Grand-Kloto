@@ -36,7 +36,7 @@ function toForm(item?: Product): Form {
     sauces: find("sauce").map((i) => ({ ...i, free: i.free ?? typeof i.priceMin !== "number" })),
     extras: find("extra").map((i) => ({ ...i, free: i.free === true })),
     others: groups.filter((g) => !g.role && g.id !== "legacy"),
-    vMulti: item ? (item.allowMultipleVariants ?? true) : false,
+    vMulti: item ? (item.allowMultipleVariants ?? true) : true,
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [],
