@@ -23,11 +23,11 @@ const schema = z.object({
   items: z.array(z.object({
     productId: z.string().min(1),
     composedDishId: z.string().min(1).max(40).optional(),
-    unitPrice: z.number().int().min(0).max(100_000_000).optional(), portionFormatId: z.string().min(1).max(40).optional(), quantity: z.number().int().min(1).max(30),
+    unitPrice: z.number().int().min(0).max(100_000_000).optional(), portionFormatId: z.string().min(1).max(40).optional(), portionFormatIds: z.array(z.string().min(1).max(40)).max(30).optional(), quantity: z.number().int().min(1).max(30),
     options: z.array(z.object({ groupId: z.string().min(1).max(40), itemId: z.string().min(1).max(40), amount: z.number().int().min(0).max(100_000_000).optional() })).max(40).optional(),
   })).min(1).max(40),
 });
-type Line = { productId: string; composedDishId?: string; unitPrice?: number; portionFormatId?: string; quantity: number; options?: { groupId: string; itemId: string; amount?: number }[] };
+type Line = { productId: string; composedDishId?: string; unitPrice?: number; portionFormatId?: string; portionFormatIds?: string[]; quantity: number; options?: { groupId: string; itemId: string; amount?: number }[] };
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return json({ error: "Origine refusée." }, 403);
@@ -44,9 +44,15 @@ export async function POST(req: NextRequest) {
 
     const lines = new Map<string, Line>();
     for (const it of data.items) {
-      const k = `${it.productId}|${it.composedDishId ?? ""}|${it.unitPrice ?? ""}|${it.portionFormatId ?? ""}|${(it.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join(",")}`;
+      const k = `${it.productId}|${it.composedDishId ?? ""}|${it.unitPrice ?? ""}|${(it.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join(",")}`;
       const cur = lines.get(k);
-      if (cur) cur.quantity = Math.min(30, cur.quantity + it.quantity); else lines.set(k, { ...it });
+      if (cur) {
+        const previousFormats = cur.portionFormatIds || (cur.portionFormatId ? [cur.portionFormatId] : []);
+        const incomingFormats = it.portionFormatIds || (it.portionFormatId ? [it.portionFormatId] : []);
+        const mergedFormats = [...new Set([...previousFormats, ...incomingFormats])];
+        cur.quantity = Math.min(30, mergedFormats.length > previousFormats.length ? Math.max(cur.quantity, it.quantity) : cur.quantity + it.quantity);
+        cur.portionFormatIds = mergedFormats;
+      } else lines.set(k, { ...it, portionFormatIds: it.portionFormatIds || (it.portionFormatId ? [it.portionFormatId] : []) });
     }
     const pids = [...new Set([...lines.values()].map((l) => l.productId))];
     const ids = pids.map(oid);
@@ -61,7 +67,7 @@ export async function POST(req: NextRequest) {
     for (const l of lines.values()) {
       const p = pm.get(l.productId)!;
       if (l.composedDishId) {
-        if (l.portionFormatId) return json({ error: "Un plat déjà composé ne peut pas recevoir de format de portion supplémentaire." }, 400);
+        if (l.portionFormatId || l.portionFormatIds?.length) return json({ error: "Un plat déjà composé ne peut pas recevoir de format de portion supplémentaire." }, 400);
         if ((l.options || []).length) return json({ error: "Une recette déjà composée ne peut pas recevoir d'autres options dans cette commande." }, 400);
         const preset = Array.isArray(p.composedDishes) ? p.composedDishes.find((d: { id?: string }) => d.id === l.composedDishId) : null;
         if (!preset || typeof preset.price !== "number" || !Array.isArray(preset.components) || !preset.components.length) return json({ error: `La recette choisie pour « ${p.name} » n'est plus disponible. Actualisez votre panier.` }, 400);
@@ -113,27 +119,26 @@ export async function POST(req: NextRequest) {
         return json({ error: "Les variantes avec formats de portions doivent être commandées séparément." }, 400);
       }
       const availableFormats = selectedVariants.length > 1 ? [] : variantSource?.portionFormats?.length ? variantSource.portionFormats : (!selectedVariant ? (Array.isArray(p.portionFormats) ? p.portionFormats : []) : []);
-      let portionFormat: { id: string; name: string; price: number } | null = null;
-      if (l.portionFormatId) {
-        portionFormat = availableFormats.find((f: { id: string }) => f.id === l.portionFormatId) || null;
-        if (!portionFormat) return json({ error: `Le format de portion choisi pour « ${p.name} » n'est plus disponible.` }, 400);
-      } else if (availableFormats.length) {
-        return json({ error: `Choisissez un format de portion pour « ${p.name} ».` }, 400);
-      }
+      const requestedFormatIds = l.portionFormatIds || (l.portionFormatId ? [l.portionFormatId] : []);
+      const portionFormats = requestedFormatIds.map((id) => availableFormats.find((f: { id: string }) => f.id === id)).filter(Boolean) as { id: string; name: string; price: number }[];
+      if (portionFormats.length !== requestedFormatIds.length) return json({ error: `Un format de portion choisi pour « ${p.name} » n'est plus disponible.` }, 400);
+      if (new Set(requestedFormatIds).size !== requestedFormatIds.length) return json({ error: `Un format de portion est présent plusieurs fois pour « ${p.name} ».` }, 400);
+      if (availableFormats.length && !portionFormats.length) return json({ error: `Choisissez au moins un format de portion pour « ${p.name} ».` }, 400);
       const summary = chosen.map((c) => (c.amount ? `${c.label} (${c.amount} FCFA)` : c.label)).join(" · ");
       const min = Number(p.price);
       const max = typeof p.priceMax === "number" ? p.priceMax : null;
       let unit: number;
-      if (portionFormat) unit = portionFormat.price;
+      if (portionFormats.length) unit = portionFormats.reduce((total, f) => total + f.price, 0);
       else if (variantAmount !== undefined) unit = variantAmount;
       else if (max && max > min) {
         if (l.unitPrice === undefined || l.unitPrice < min || l.unitPrice > max) return json({ error: `Montant invalide pour « ${p.name} » (entre ${min} et ${max} FCFA).` }, 400);
         unit = l.unitPrice;
       } else unit = effectivePrice({ price: min, promoPrice: p.promoPrice });
-      const orderOptions = portionFormat ? [...chosen, { groupId: "portion-format", groupLabel: "Format de portion", itemId: portionFormat.id, label: portionFormat.name, amount: portionFormat.price }] : chosen;
+      const orderOptions = chosen;
+      const portionExtraTotal = extras * Math.max(1, portionFormats.length);
       items.push({
         productId: l.productId, options: orderOptions, variantLabel: summary || null, name: p.name, section: p.section,
-        quantity: l.quantity, dishAmount: unit, ...(portionFormat ? { portionFormat } : {}), unitPrice: unit + extras, image: p.images?.[0] || p.imageUrl || null,
+        quantity: l.quantity, dishAmount: unit, ...(portionFormats.length ? { portionFormats } : {}), unitPrice: unit + portionExtraTotal, image: p.images?.[0] || p.imageUrl || null,
       });
       qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) || 0) + l.quantity);
     }

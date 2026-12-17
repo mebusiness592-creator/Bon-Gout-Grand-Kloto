@@ -41,7 +41,7 @@ export default async function Home() {
           <p>Bienvenue ! Cuisine africaine et européenne, fufu, riz, grillades, shawarma et burgers : savourez des plats préparés avec soin, livrés chez vous ou à emporter.</p>
           <div className="cta">
             <Link href="/menu" className="btn btn-gold">Découvrir notre menu</Link>
-            <Link href="/menu" className="btn btn-primary">Commander maintenant</Link>
+            <Link href="/menu?all=1" className="btn btn-primary">Commander maintenant</Link>
             {hasGuide && <GuideButton guide={guide} className="btn btn-ghost" label="Comment commander ?" />}
           </div>
         </div>

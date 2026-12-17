@@ -25,9 +25,9 @@ export const DISH_CSS = `/* Formulaire des plats (administration) et fiches de c
 .dchips{display:flex;gap:.3rem;flex-wrap:wrap}.dchip{font-size:.7rem;font-weight:800;padding:.1rem .5rem;border-radius:99px;background:var(--sand)}
 /* fiche de commande détaillée */
 .ocard{border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden;margin:.6rem 0}
-.ocard-h{display:grid;grid-template-columns:72px 1fr auto;gap:.7rem;align-items:center;padding:.7rem;background:#fff8ee;border-bottom:1px solid var(--line)}
-.ocard-h img,.ocard-h .ph{width:72px;height:72px;border-radius:12px;object-fit:cover;display:grid;place-items:center;font-size:1.6rem;background:var(--sand)}
-.ocard-b{padding:.5rem .8rem .7rem;display:grid;gap:.5rem}
+.ocard-h{display:grid;grid-template-columns:72px minmax(0,1fr);gap:.7rem;align-items:start;padding:.7rem;background:#fff8ee;border-bottom:1px solid var(--line)}
+.ocard-h img,.ocard-h .ph{grid-row:1 / span 2;width:72px;height:72px;border-radius:12px;object-fit:cover;display:grid;place-items:center;font-size:1.6rem;background:var(--sand)}
+.ocard-h > div:last-child{grid-column:2;text-align:left!important}.ocard-h > div:last-child .muted{display:inline-block;margin-right:.35rem}.ocard-b{padding:.5rem .8rem .7rem;display:grid;gap:.5rem}.ocard-details{display:grid;gap:.28rem;margin-top:.3rem}.ocard-detail{display:flex;justify-content:space-between;gap:.6rem;align-items:flex-start;font-size:.86rem}.ocard-detail span{min-width:0}.ocard-detail strong{white-space:nowrap}
 .osec h5{margin:.2rem 0;font-size:.74rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .orow{display:grid;grid-template-columns:34px 1fr auto;gap:.5rem;align-items:center;padding:.2rem 0}
 .orow img,.orow .th{width:34px;height:34px;border-radius:8px;object-fit:cover;background:var(--sand);display:grid;place-items:center;font-size:.9rem}
@@ -41,12 +41,12 @@ export const DISH_CSS = `/* Formulaire des plats (administration) et fiches de c
 
 const sum = (o?: OrderOption[]) => (o || []).reduce((s, x) => s + (x.amount || 0), 0);
 
-function Row({ o }: { o: OrderOption }) {
+function Row({ o, multiplier = 1 }: { o: OrderOption; multiplier?: number }) {
   return (
     <div className="orow">
       {o.image ? <img src={o.image} alt="" /> : <span className="th">🍽️</span>}
       <span><strong>{o.label}</strong>{o.description && <small>{o.description}</small>}</span>
-      {o.amount ? <span className="tagpaid">{fcfa(o.amount)}</span> : <span className="tagfree">{o.free || o.role === "sauce" ? "Gratuit" : "Inclus"}</span>}
+      {o.amount ? <span className="tagpaid">{fcfa(o.amount * multiplier)}</span> : <span className="tagfree">{o.free || o.role === "sauce" ? "Gratuit" : "Inclus"}</span>}
     </div>
   );
 }
@@ -64,16 +64,16 @@ export function OrderItemBlock({ i }: { i: OrderItem }) {
     <div className="ocard">
       <div className="ocard-h">
         {i.image ? <img src={i.image} alt={i.name} /> : <div className="ph">🍽️</div>}
-        <div><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité : <strong>{i.quantity}</strong></div></div>
+        <div style={{ minWidth: 0 }}><strong style={{ fontSize: "1.05rem" }}>{i.name}</strong><div className="muted">Quantité générale : <strong>{i.quantity}</strong></div>{(i.portionFormats?.length || i.portionFormat) && <div className="ocard-details"><strong style={{ fontSize: ".78rem" }}>Formats sélectionnés</strong>{(i.portionFormats || (i.portionFormat ? [i.portionFormat] : [])).map((f) => <div className="ocard-detail" key={f.id}><span>• {f.name}</span><strong>{fcfa(f.price)}</strong></div>)}</div>}</div>
         <div style={{ textAlign: "right" }}><div className="muted" style={{ fontSize: ".75rem" }}>Total du plat</div><strong>{fcfa(i.quantity * i.unitPrice)}</strong></div>
       </div>
       <div className="ocard-b">
         {i.composedDish ? <div className="osec"><h5>Plat déjà composé par le restaurant</h5><strong>{i.composedDish.name}</strong>{i.composedDish.description && <small>{i.composedDish.description}</small>}<ul style={{ margin: ".3rem 0", paddingLeft: "1.2rem" }}>{i.composedDish.components.map((c, k) => <li key={k}>{c}</li>)}</ul><div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><strong>Prix du plat complet</strong><span className="tagpaid">{fcfa(i.composedDish.price)}</span></div>{i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix unitaire : {fcfa(i.unitPrice)} × {i.quantity}</div>}</div> : <>
         <div className="osec"><h5>Plat</h5>
           <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{variants.length ? <>Variantes : <strong>{variants.map((v) => v.label).join(", ")}</strong></> : <>Montant du plat</>}{variants[0]?.description && <small>{variants[0].description}</small>}</span><span className="tagpaid">{fcfa(dish)}</span></div></div>
-        {sauces.length > 0 && <div className="osec"><h5>Sauces</h5>{sauces.map((o, k) => <Row key={k} o={o} />)}</div>}
-        {extras.length > 0 && <div className="osec"><h5>Viandes, poissons et accompagnements</h5>{extras.map((o, k) => <Row key={k} o={o} />)}</div>}
-        {groupsOther.map((g) => <div className="osec" key={g}><h5>{g}</h5>{others.filter((o) => o.groupLabel === g).map((o, k) => <Row key={k} o={o} />)}</div>)}
+        {sauces.length > 0 && <div className="osec"><h5>Sauces</h5>{sauces.map((o, k) => <Row key={k} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>}
+        {extras.length > 0 && <div className="osec"><h5>Viandes, poissons et accompagnements</h5>{(i.portionFormats?.length || 0) > 1 && <small className="muted">Prix appliqués à chacun des {i.portionFormats?.length} formats sélectionnés.</small>}{extras.map((o, k) => <Row key={k} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>}
+        {groupsOther.map((g) => <div className="osec" key={g}><h5>{g}</h5>{others.filter((o) => o.groupLabel === g).map((o, k) => <Row key={k} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>)}
         {!opts.length && i.variantLabel && <div className="osec"><h5>Choix du client</h5><div>{i.variantLabel}</div></div>}
         {i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix unitaire : {fcfa(i.unitPrice)} × {i.quantity}</div>}
         </>}

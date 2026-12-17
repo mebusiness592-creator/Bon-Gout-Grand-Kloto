@@ -4,7 +4,7 @@ import type { Section } from "@/lib/types";
 
 export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number; free?: boolean };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { portionFormatId?: string; portionFormatName?: string; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
+export type CartLine = { portionFormatId?: string; portionFormatName?: string; portionFormats?: { id: string; name: string; price: number }[]; portionExtraPrice?: number; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean; setAuthenticated: (value: boolean) => void;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => boolean;
@@ -34,11 +34,21 @@ export function CartProvider({ children, authenticated }: { children: React.Reac
     let next = [...current];
     for (const l of items) {
       const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
-      const lineId = l.portionFormatId ? `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${l.portionFormatId}` : `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
+      const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${(l.portionFormats?.length || l.portionFormatId) ? "portions" : "standard"}`;
       const found = next.find((x) => x.lineId === lineId);
-      next = found
-        ? next.map((x) => x.lineId === lineId ? { ...x, quantity: Math.min(30, x.quantity + qty) } : x)
-        : [...next, { ...l, lineId, quantity: Math.min(30, qty) }];
+      if (found) {
+        next = next.map((x) => {
+          if (x.lineId !== lineId) return x;
+          const formats = [...(x.portionFormats || (x.portionFormatId ? [{ id: x.portionFormatId, name: x.portionFormatName || "Portion", price: x.price }] : []))];
+          const previousCount = formats.length;
+          for (const fmt of (l.portionFormats || [])) if (!formats.some((f) => f.id === fmt.id)) formats.push(fmt);
+          const addedFormat = formats.length > previousCount;
+          const extra = l.portionExtraPrice ?? x.portionExtraPrice ?? 0;
+          return { ...x, portionFormats: formats, portionFormatId: undefined, portionFormatName: undefined,
+            portionExtraPrice: extra, price: formats.length ? formats.reduce((sum, f) => sum + f.price, 0) + extra * formats.length : x.price,
+            quantity: Math.min(30, addedFormat ? Math.max(x.quantity, qty) : x.quantity + qty) };
+        });
+      } else next = [...next, { ...l, lineId, quantity: Math.min(30, qty) }];
     }
     setLines(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* panier conservé en mémoire si le stockage est indisponible */ }

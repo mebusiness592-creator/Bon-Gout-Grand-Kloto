@@ -10,7 +10,7 @@ import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricin
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
 
 export function ProductOrder({ p }: { p: Product }) {
-  const { add, addMany } = useCart();
+  const { add } = useCart();
   const rank = (g: OptionGroup) => (g.role === "variant" ? 0 : g.role === "sauce" ? 1 : g.role === "extra" ? 2 : 3);
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
   const vg = groups.find((g) => g.role === "variant");
@@ -90,7 +90,7 @@ export function ProductOrder({ p }: { p: Product }) {
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
     const common = { productId: p._id, name: p.name, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined };
     const added = availablePortionFormats.length
-      ? addMany(selectedPortionFormats.map((fmt) => ({ ...common, price: fmt.price + extras, portionFormatId: fmt.id, portionFormatName: fmt.name })), qty)
+      ? add({ ...common, price: selectedPortionFormats.reduce((sum, fmt) => sum + fmt.price + extras, 0), portionFormats: selectedPortionFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price })), portionExtraPrice: extras }, qty)
       : add({ ...common, price: unit }, qty);
     if (added) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
