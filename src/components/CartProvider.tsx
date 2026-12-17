@@ -34,7 +34,11 @@ export function CartProvider({ children, authenticated }: { children: React.Reac
     let next = [...current];
     for (const l of items) {
       const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
-      const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${(l.portionFormats?.length || l.portionFormatId) ? "portions" : "standard"}`;
+      // Pour les formats rattachés à des variantes, deux combinaisons différentes restent deux lignes distinctes.
+      const variantFormatSig = (l.portionFormats || []).some((f) => f.name.includes(" — "))
+        ? (l.portionFormats || []).map((f) => f.id).sort().join(",")
+        : "";
+      const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${(l.portionFormats?.length || l.portionFormatId) ? "portions" : "standard"}:${variantFormatSig}`;
       const found = next.find((x) => x.lineId === lineId);
       if (found) {
         next = next.map((x) => {

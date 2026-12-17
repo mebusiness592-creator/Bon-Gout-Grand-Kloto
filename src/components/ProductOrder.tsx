@@ -24,6 +24,7 @@ export function ProductOrder({ p }: { p: Product }) {
   const [amount, setAmount] = useState(String(p.price));
   const [qty, setQty] = useState(1);
   const [selectedPortionFormatIds, setSelectedPortionFormatIds] = useState<string[]>([]);
+  const [selectedVariantFormatsState, setSelectedVariantFormats] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
@@ -34,24 +35,42 @@ export function ProductOrder({ p }: { p: Product }) {
   // Avec plusieurs variantes, le prix de chaque variante sélectionnée s'additionne.
   const selectedVariants = vg ? vg.items.filter((it) => sel[vg.id]?.[it.id] !== undefined) : [];
   const vPriced = selectedVariants.length > 0 && selectedVariants.every((it) => itemKind(it) !== "none");
-  const dishUnit = hasVariants
-    ? (vPriced && vg ? selectedVariants.reduce((total, it) => total + amountOf(it, sel[vg.id][it.id]), 0) : 0)
-    : range ? Number(amount) : effectivePrice(p);
   const extras = groups.reduce((s, g) => (g.role === "variant" ? s : s + g.items.reduce((t, it) => { const t0 = sel[g.id]?.[it.id]; return t0 === undefined ? t : t + (amountOf(it, t0) || 0); }, 0)), 0);
-  const activeVariant = selectedVariants.length === 1 ? selectedVariants[0] : undefined;
-  const availablePortionFormats = activeVariant?.portionFormats?.length ? activeVariant.portionFormats : (!hasVariants ? p.portionFormats || [] : []);
+  const selectedVariantFormats = selectedVariants.flatMap((it) => {
+    const fmt = it.portionFormats?.find((f) => f.id === selectedVariantFormatsState[it.id]);
+    return fmt ? [{ ...fmt, variantId: it.id, variantLabel: it.label }] : [];
+  });
+  const variantsNeedFormat = selectedVariants.filter((it) => Boolean(it.portionFormats?.length));
+  const missingVariantFormats = variantsNeedFormat.some((it) => !selectedVariantFormatsState[it.id]);
+  const variantPrice = selectedVariants.reduce((total, it) => {
+    if (it.portionFormats?.length) return total;
+    return total + amountOf(it, sel[vg!.id][it.id]);
+  }, 0);
+  const dishUnit = hasVariants
+    ? (vPriced && !missingVariantFormats ? variantPrice + selectedVariantFormats.reduce((sum, fmt) => sum + fmt.price, 0) : 0)
+    : range ? Number(amount) : effectivePrice(p);
+  const availablePortionFormats = !hasVariants ? p.portionFormats || [] : [];
   const selectedPortionFormats = availablePortionFormats.filter((f) => selectedPortionFormatIds.includes(f.id));
   const portionBase = availablePortionFormats.length ? selectedPortionFormats.reduce((sum, f) => sum + f.price, 0) : dishUnit;
-  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + (availablePortionFormats.length ? extras * selectedPortionFormats.length : extras);
+  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + (availablePortionFormats.length ? extras * selectedPortionFormats.length : hasVariants && variantsNeedFormat.length ? extras * variantsNeedFormat.length : extras);
+  const formatSelectionIncomplete = hasVariants && missingVariantFormats;
+  const totalReady = !formatSelectionIncomplete && (!availablePortionFormats.length || selectedPortionFormats.length > 0);
 
   function toggle(g: OptionGroup, it: OptionItem) {
-    if (g.role === "variant") setSelectedPortionFormatIds([]);
+    if (g.role === "variant") {
+      setSelectedPortionFormatIds([]);
+      setSelectedVariantFormats((prev) => { if (!g.multiple) return {}; const next = { ...prev }; delete next[it.id]; return next; });
+    }
     setSel((prev) => {
       const cur = { ...(prev[g.id] || {}) };
       if (cur[it.id] !== undefined) { if (!g.multiple && g.required) return prev; delete cur[it.id]; }
       else { if (!g.multiple) for (const k of Object.keys(cur)) delete cur[k]; cur[it.id] = typeof it.priceMin === "number" ? String(it.priceMin) : ""; }
       return { ...prev, [g.id]: cur };
     });
+    if (g.role === "variant" && it.portionFormats?.length) {
+      const wasSelected = sel[g.id]?.[it.id] !== undefined;
+      if (!wasSelected) setTimeout(() => document.getElementById(`formats-${it.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+    }
   }
   function setAmt(g: OptionGroup, it: OptionItem, v: string) { setSel((prev) => ({ ...prev, [g.id]: { ...(prev[g.id] || {}), [it.id]: v } })); }
 
@@ -69,7 +88,10 @@ export function ProductOrder({ p }: { p: Product }) {
       if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
-    if (selectedVariants.length > 1 && selectedVariants.some((it) => it.portionFormats?.length)) return fail("Pour utiliser les formats de portions, choisissez une seule variante.", vg?.id);
+    if (missingVariantFormats) {
+      const missing = variantsNeedFormat.find((it) => !selectedVariantFormatsState[it.id]);
+      return fail(`Veuillez choisir un format pour la variante « ${missing?.label || "sélectionnée"} ».`, vg?.id);
+    }
     if (availablePortionFormats.length && !selectedPortionFormats.length) return fail("Veuillez choisir au moins un format de portion.");
     if (range && (!Number.isInteger(dishUnit) || dishUnit < p.price || dishUnit > (p.priceMax as number))) return fail(`Entrez un montant entre ${fcfa(p.price)} et ${fcfa(p.priceMax as number)}.`, "dish");
     const options: CartOption[] = [];
@@ -89,8 +111,9 @@ export function ProductOrder({ p }: { p: Product }) {
     }
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
     const common = { productId: p._id, name: p.name, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined };
-    const added = availablePortionFormats.length
-      ? add({ ...common, price: selectedPortionFormats.reduce((sum, fmt) => sum + fmt.price + extras, 0), portionFormats: selectedPortionFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price })), portionExtraPrice: extras }, qty)
+    const formatsForCart = hasVariants ? selectedVariantFormats.map((fmt) => ({ id: fmt.id, name: `${fmt.variantLabel} — ${fmt.name}`, price: fmt.price })) : selectedPortionFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price }));
+    const added = formatsForCart.length
+      ? add({ ...common, price: unit, portionFormats: formatsForCart, portionExtraPrice: extras }, qty)
       : add({ ...common, price: unit }, qty);
     if (added) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
@@ -189,6 +212,19 @@ export function ProductOrder({ p }: { p: Product }) {
                           {(p.requireMandatoryExtra && it.requiredForOrder) ? <small>Obligatoire au moins un choix</small> : it.free === true ? <small>Gratuit</small> : k === "none" ? <small>Inclus</small> : k === "fixed" ? <small className={g.role === "variant" ? "variant-price fixed" : ""}>{`${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}`}</small> : <small className={g.role === "variant" ? "variant-price range" : ""}>{`De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small>}</span>
                       </button>
                       {g.role === "variant" && it.description && (() => { const key = `${g.id}:${it.id}`; const expanded = Boolean(expandedVariants[key]); return <div className="acc-description"><p className={expanded ? "" : "clamped"}>{it.description}</p>{it.description.length > 55 && <button type="button" onClick={() => setExpandedVariants((prev) => ({ ...prev, [key]: !prev[key] }))}>{expanded ? "Voir moins" : "Voir plus"}</button>}</div>; })()}
+                      {g.role === "variant" && on && Boolean(it.portionFormats?.length) && <div id={`formats-${it.id}`} className="pd-portions-panel" style={{ margin: ".15rem .65rem .65rem 3.2rem", border: "1px solid var(--line)", borderRadius: 10, background: "#fffdf9" }}>
+                        <strong style={{ fontSize: ".82rem" }}>Choisissez le format de {it.label}</strong>
+                        <div className="pd-formats" role="radiogroup" aria-label={`Formats de ${it.label}`}>
+                          {it.portionFormats!.map((fmt) => {
+                            const selected = selectedVariantFormatsState[it.id] === fmt.id;
+                            return <button key={fmt.id} type="button" role="radio" aria-checked={selected} className={`pd-format ${selected ? "on" : ""}`} onClick={() => setSelectedVariantFormats((prev) => ({ ...prev, [it.id]: fmt.id }))}>
+                              <span className="pd-format-check">{selected ? "✓" : "○"}</span>
+                              <span className="pd-format-info"><strong>{fmt.name}</strong><small>{fcfa(fmt.price)}</small></span>
+                              <span className="pd-format-state">{selected ? "Choisi" : "Choisir"}</span>
+                            </button>;
+                          })}
+                        </div>
+                      </div>}
                       {on && k === "range" && !(g.role === "variant" && it.portionFormats?.length) && <div className="acc-amt"><label>Votre montant pour « {it.label} » (FCFA)</label>
                         <input type="number" inputMode="numeric" min={it.priceMin as number} max={it.priceMax as number} step={50} value={sel[g.id][it.id]} onChange={(e) => setAmt(g, it, e.target.value)} /></div>}
                     </div>);
@@ -218,9 +254,9 @@ export function ProductOrder({ p }: { p: Product }) {
       <div className="pd-bar">
         {out ? <button className="btn btn-ghost" disabled>Indisponible</button> : (
           <>
-            <div className="pd-tot"><small>Total ({qty} × {fcfa(unit)})</small><strong>{fcfa(unit * qty)}</strong></div>
+            <div className="pd-tot"><small>{formatSelectionIncomplete ? "Choisissez les formats pour calculer le total" : `Total (${qty} × ${fcfa(unit)})`}</small><strong>{formatSelectionIncomplete ? "À calculer" : fcfa(unit * qty)}</strong></div>
             <div className="pd-quantity"><label htmlFor="pd-qty">Quantité générale</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
-            <button type="button" className="btn btn-primary" onClick={click}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> Ajouter au panier</>}</button>
+            <button type="button" className="btn btn-primary" onClick={click} disabled={!totalReady}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> Ajouter au panier</>}</button>
           </>)}
       </div>
     </div>

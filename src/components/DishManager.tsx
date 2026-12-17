@@ -320,7 +320,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                   <small className="muted">Décoché par défaut. Activez cette option, puis cochez « Accompagnement obligatoire » sur les viandes ou poissons concernés dans la section 5.</small>
                   {f.requireMandatoryExtra && f.extras.length === 0 && <p className="muted" style={{ marginBottom: 0 }}>Ajoutez d’abord les accompagnements dans la section 5.</p>}
                 </div>
-                <div className="check" style={{ marginTop: ".8rem" }}><input id="d-av" type="checkbox" checked={f.available} onChange={(e) => set({ available: e.target.checked })} /><label htmlFor="d-av">Disponible à la commande</label></div>
+                <div className="check" style={{ marginTop: ".8rem" }}><input id="d-av" type="checkbox" checked={!f.available} onChange={(e) => set({ available: !e.target.checked })} /><label htmlFor="d-av">Indisponible sur le site</label></div>
                 <div className="check"><input id="d-ft" type="checkbox" checked={f.featured} onChange={(e) => set({ featured: e.target.checked })} /><label htmlFor="d-ft">Mettre en avant (plat populaire)</label></div>
 
                 <label htmlFor="d-meal">Moment de la journée (notifications automatiques)</label>
