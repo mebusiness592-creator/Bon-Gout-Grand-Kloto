@@ -10,7 +10,7 @@ import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricin
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
 
 export function ProductOrder({ p }: { p: Product }) {
-  const { add } = useCart();
+  const { add, addMany } = useCart();
   const rank = (g: OptionGroup) => (g.role === "variant" ? 0 : g.role === "sauce" ? 1 : g.role === "extra" ? 2 : 3);
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
   const vg = groups.find((g) => g.role === "variant");
@@ -23,8 +23,7 @@ export function ProductOrder({ p }: { p: Product }) {
   const selectedPreset = p.composedDishes?.find((d) => d.id === presetId);
   const [amount, setAmount] = useState(String(p.price));
   const [qty, setQty] = useState(1);
-  const [portionFormatId, setPortionFormatId] = useState("");
-  const [portionCount, setPortionCount] = useState(1);
+  const [portionCounts, setPortionCounts] = useState<Record<string, number>>({});
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
@@ -41,9 +40,9 @@ export function ProductOrder({ p }: { p: Product }) {
   const extras = groups.reduce((s, g) => (g.role === "variant" ? s : s + g.items.reduce((t, it) => { const t0 = sel[g.id]?.[it.id]; return t0 === undefined ? t : t + (amountOf(it, t0) || 0); }, 0)), 0);
   const activeVariant = selectedVariants.length === 1 ? selectedVariants[0] : undefined;
   const availablePortionFormats = activeVariant?.portionFormats?.length ? activeVariant.portionFormats : (!hasVariants ? p.portionFormats || [] : []);
-  const selectedPortionFormat = availablePortionFormats.find((f) => f.id === portionFormatId) || availablePortionFormats[0];
-  const portionBase = availablePortionFormats.length ? (selectedPortionFormat?.price || 0) * portionCount : dishUnit;
-  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + extras;
+  const selectedPortionFormats = availablePortionFormats.filter((f) => (portionCounts[f.id] || 0) > 0);
+  const portionBase = availablePortionFormats.length ? selectedPortionFormats.reduce((sum, f) => sum + f.price * portionCounts[f.id], 0) : dishUnit;
+  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + (availablePortionFormats.length ? extras * selectedPortionFormats.length : extras);
 
   function toggle(g: OptionGroup, it: OptionItem) {
     setSel((prev) => {
@@ -69,8 +68,8 @@ export function ProductOrder({ p }: { p: Product }) {
       if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
-    if (selectedVariants.length > 1 && selectedVariants.some((it) => it.portionFormats?.length)) return fail("Les variantes avec formats de portions doivent être commandées séparément. Choisissez une seule variante.", vg?.id);
-    if (availablePortionFormats.length && (!selectedPortionFormat || portionCount < 1 || portionCount > 30)) return fail("Choisissez un format et un nombre de portions valide.");
+    if (selectedVariants.length > 1 && selectedVariants.some((it) => it.portionFormats?.length)) return fail("Pour utiliser les formats de portions, choisissez une seule variante.", vg?.id);
+    if (availablePortionFormats.length && (!selectedPortionFormats.length || selectedPortionFormats.some((f) => !Number.isInteger(portionCounts[f.id]) || portionCounts[f.id] < 1 || portionCounts[f.id] > 30))) return fail("Choisissez au moins un format et vérifiez le nombre de portions de chaque format.");
     if (range && (!Number.isInteger(dishUnit) || dishUnit < p.price || dishUnit > (p.priceMax as number))) return fail(`Entrez un montant entre ${fcfa(p.price)} et ${fcfa(p.priceMax as number)}.`, "dish");
     const options: CartOption[] = [];
     for (const g of groups) {
@@ -88,7 +87,11 @@ export function ProductOrder({ p }: { p: Product }) {
       if (!mandatoryItems.length || !mandatorySelected) return fail("Veuillez choisir au moins un accompagnement obligatoire (viande ou poisson).", groups.find((g) => g.role === "extra")?.id);
     }
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
-    if (add({ productId: p._id, name: p.name, price: unit, portionFormatId: selectedPortionFormat?.id, portionFormatName: selectedPortionFormat?.name, portionCount: availablePortionFormats.length ? portionCount : undefined, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); }
+    const common = { productId: p._id, name: p.name, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined };
+    const added = availablePortionFormats.length
+      ? addMany(selectedPortionFormats.map((fmt) => ({ ...common, price: fmt.price * portionCounts[fmt.id] + extras, portionFormatId: fmt.id, portionFormatName: fmt.name, portionCount: portionCounts[fmt.id] })), qty)
+      : add({ ...common, price: unit }, qty);
+    if (added) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}
 .pd-media{position:relative;width:100%;aspect-ratio:16/10;max-height:230px;border-radius:16px;overflow:hidden;background:var(--sand)}
@@ -121,9 +124,9 @@ export function ProductOrder({ p }: { p: Product }) {
 .pd-bar{display:grid;grid-template-columns:1fr auto;gap:.5rem .8rem;align-items:center;position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:40;background:#fff;border:1px solid var(--line);border-radius:16px;padding:.7rem .8rem;box-shadow:0 -8px 22px rgba(59,36,24,.14)}
 .pd-bar .btn{grid-column:1/-1}.pd-quantity{min-width:90px}.pd-quantity label{font-size:.72rem;margin:0 0 .2rem}.pd-quantity input{padding:.45rem .5rem;text-align:center}.pd-tot small{display:block;color:var(--muted);font-size:.76rem}.pd-tot strong{font-size:1.2rem}
 .pd-portions-panel{padding:.65rem .75rem}.pd-formats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-top:.5rem}
-.pd-format{display:flex;flex-direction:column;align-items:flex-start;gap:.12rem;min-width:0;padding:.55rem .65rem;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.pd-format-card{min-width:0;border:1px solid var(--line);border-radius:11px;background:#fff;overflow:hidden}.pd-format-card.on{border:2px solid var(--flame);background:#fff5ec}.pd-format{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:.12rem;min-width:0;padding:.55rem .65rem;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .pd-format strong{font-size:.84rem;line-height:1.2}.pd-format small{font-size:.78rem;color:var(--muted)}
-.pd-format.on{border:2px solid var(--flame);padding:calc(.55rem - 1px) calc(.65rem - 1px);background:#fff5ec;box-shadow:0 0 0 2px #f9731614}
+.pd-format-select{font-size:.72rem;font-weight:800;color:var(--flame);margin-top:.2rem}.pd-portion-row{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap;padding:.5rem .6rem;border-top:1px solid var(--line);background:#fff}.pd-portion-row>span{font-size:.78rem;font-weight:700}.pd-portion-row .pd-portion-stepper{margin:0}.pd-portion-row>strong{font-size:.82rem;color:var(--flame)}.pd-portions-hint{margin:.55rem 0 0;color:var(--muted);font-size:.78rem}
 .pd-portion-stepper{display:flex;align-items:center;gap:.55rem;margin-top:.55rem}
 .pd-portion-stepper button{width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--brown);font-size:1.25rem;font-weight:900;cursor:pointer}
 .pd-portion-stepper button:disabled{opacity:.4;cursor:not-allowed}
@@ -202,18 +205,29 @@ export function ProductOrder({ p }: { p: Product }) {
             <span className="pdg-t"><strong>Choisissez votre portion</strong><small>Les formats et leurs prix sont affichés séparément.</small></span>
           </div>
           <div className="pd-formats" role="group" aria-label="Formats de portions">
-            {availablePortionFormats.map((fmt) => <button key={fmt.id} type="button" className={`pd-format ${selectedPortionFormat?.id === fmt.id ? "on" : ""}`} aria-pressed={selectedPortionFormat?.id === fmt.id} onClick={() => setPortionFormatId(fmt.id)}>
-              <strong>{fmt.name}</strong><small>{fcfa(fmt.price)} / portion</small>
-            </button>)}
+            {availablePortionFormats.map((fmt) => {
+              const count = portionCounts[fmt.id] || 0;
+              return <div key={fmt.id} className={`pd-format-card ${count > 0 ? "on" : ""}`}>
+                <button type="button" className="pd-format" aria-pressed={count > 0} onClick={() => setPortionCounts((prev) => {
+                  if (prev[fmt.id]) { const next = { ...prev }; delete next[fmt.id]; return next; }
+                  return { ...prev, [fmt.id]: 1 };
+                })}>
+                  <strong>{fmt.name}</strong><small>{fcfa(fmt.price)} / portion</small>
+                  <span className="pd-format-select">{count > 0 ? "✓ Sélectionné" : "＋ Ajouter ce format"}</span>
+                </button>
+                {count > 0 && <div className="pd-portion-row">
+                  <span>Quantité de {fmt.name}</span>
+                  <div className="pd-portion-stepper">
+                    <button type="button" aria-label={`Diminuer ${fmt.name}`} disabled={count <= 1} onClick={() => setPortionCounts((prev) => ({ ...prev, [fmt.id]: Math.max(1, count - 1) }))}>−</button>
+                    <output aria-live="polite">{count}<small>portion(s)</small></output>
+                    <button type="button" aria-label={`Augmenter ${fmt.name}`} disabled={count >= 30} onClick={() => setPortionCounts((prev) => ({ ...prev, [fmt.id]: Math.min(30, count + 1) }))}>+</button>
+                  </div>
+                  <strong>{fcfa(fmt.price * count)}</strong>
+                </div>}
+              </div>;
+            })}
           </div>
-          <div style={{ marginTop: ".65rem" }}>
-            <strong style={{ fontSize: ".85rem" }}>Nombre de portions</strong>
-            <div className="pd-portion-stepper">
-              <button type="button" aria-label="Diminuer le nombre de portions" disabled={portionCount <= 1} onClick={() => setPortionCount((n) => Math.max(1, n - 1))}>−</button>
-              <output aria-live="polite">{portionCount}<small>portion(s)</small></output>
-              <button type="button" aria-label="Augmenter le nombre de portions" disabled={portionCount >= 30} onClick={() => setPortionCount((n) => Math.min(30, n + 1))}>+</button>
-            </div>
-          </div>
+          <p className="pd-portions-hint">Vous pouvez choisir plusieurs formats. Chaque format a son propre compteur.</p>
         </section>}
         {msg && <div id="pd-msg" className="err" role="alert" style={{ margin: 0 }}>{msg}</div>}
         </> : null}
