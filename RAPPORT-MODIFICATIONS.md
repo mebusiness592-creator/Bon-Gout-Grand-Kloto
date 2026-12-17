@@ -1,63 +1,62 @@
-# Rapport des modifications — Bon Goût du Grand Kloto
+# Rapport de corrections – Bon Goût du Grand Kloto
 
-## Travail réalisé
+## Source de travail
+Corrections appliquées au dernier ZIP complet du projet déjà modifié. Le projet n'a pas été reconstruit et aucun dépôt GitHub n'a été utilisé.
 
-Le projet fourni a été conservé. Les modifications portent uniquement sur les composants, types et API nécessaires aux quatre améliorations demandées.
+## Corrections du cahier des charges complémentaire
 
-### Fichiers modifiés
+### 1. Saisie des prix des formats
+- Les champs de prix des formats de portions dans `src/components/DishManager.tsx` sont maintenant des champs texte adaptés au clavier numérique, sans flèches natives.
+- La saisie peut être effacée et remplacée.
+- La validation existante continue de refuser les prix vides, non entiers ou négatifs avant l'enregistrement.
 
-- `src/lib/types.ts` — ajout des types de formats de portions et des informations de portion dans les commandes.
-- `src/lib/resources.ts` — validation et préparation des formats de portions enregistrés.
-- `src/components/DishManager.tsx` — activation et gestion des formats pour un plat simple ou indépendamment pour chaque variante.
-- `src/components/ProductOrder.tsx` — sélection du format, compteur de portions et compteur général distinct.
-- `src/components/CartProvider.tsx` — conservation du format et du nombre de portions dans le panier.
-- `src/components/CartView.tsx` — affichage des formats et des portions dans le panier.
-- `src/components/CheckoutForm.tsx` — transmission des informations de portions au serveur et récapitulatif.
-- `src/app/api/orders/route.ts` — validation du format choisi et recalcul du prix à partir des données enregistrées en base.
-- `src/components/ImageUploader.tsx` — dépôt de fichiers et tentative de récupération des images déposées depuis une page Internet, avec message de remplacement en cas de blocage CORS.
-- `src/components/PushButton.tsx` — textes français et gestion des états déjà autorisé/refusé.
-- `src/components/AuthForms.tsx` — proposition d'activation des notifications après la création du compte et de la session.
+### 2. Compteur de portions
+- Dans `src/components/ProductOrder.tsx`, le champ numérique a été remplacé par deux boutons visibles « − » et « + » avec une valeur centrale.
+- Le nombre de portions reste compris entre 1 et 30.
+- Le compteur général de quantité reste séparé et indépendant.
 
-### Nouveaux fichiers
+### 3. Présentation compacte des formats
+- Les formats sont présentés sous forme de choix compacts affichant clairement le nom, le prix par portion et le format sélectionné.
+- L'affichage reste lié aux formats du plat simple ou de la variante active.
+- Aucun bloc de formats n'est affiché lorsque le plat ou la variante n'en possède pas.
 
-- `RAPPORT-MODIFICATIONS.md` — présent rapport.
+### 4. Disponibilité des nouveaux plats
+- Le formulaire d'administration initialise désormais la disponibilité d'un nouveau plat à « désactivée ».
+- L'API de création applique également `available: false` lorsqu'aucune valeur n'est fournie.
+- Le bouton conserve la logique demandée : un plat actif affiche « Désactiver », un plat inactif affiche « Activer ».
+- La modification de disponibilité affiche désormais une erreur si l'API refuse la modification.
 
-## Fonctionnalités intégrées
+### 5. Détails des commandes administratives
+- `src/components/OrderBlocks.tsx` affiche séparément la variante, le format, le prix par portion, le nombre de portions par configuration, la quantité générale et le nombre total de portions.
+- `src/components/CartView.tsx` et `src/components/CheckoutForm.tsx` distinguent aussi la quantité générale du nombre total de portions.
+- Les informations de format et de portions déjà enregistrées par l'API de commande sont réutilisées. Le serveur continue à vérifier le format depuis les données du produit et à recalculer le prix.
 
-1. Formats de portions personnalisables pour les plats simples et les variantes.
-2. Deux compteurs séparés : nombre de portions et quantité générale.
-3. Conservation des formats dans le panier et validation/recalcul du prix côté serveur. Les suppléments restent ajoutés selon la logique existante.
-4. Dépôt d'images depuis l'ordinateur et tentative de récupération d'une URL ou d'une image HTML déposée. Les protections CORS des sites tiers peuvent empêcher la récupération ; le message indique alors d'enregistrer l'image localement.
-5. Messages personnalisés OneSignal en français et proposition d'activation après inscription. Le refus des notifications ne bloque pas le compte.
+## Fichiers modifiés pour ce complément
+- `src/components/DishManager.tsx`
+- `src/components/ProductOrder.tsx`
+- `src/components/OrderBlocks.tsx`
+- `src/components/CartView.tsx`
+- `src/components/CheckoutForm.tsx`
+- `src/lib/resources.ts`
 
-## Préservation
+## Améliorations précédentes conservées
+Le ZIP repart du projet complet déjà amélioré, et conserve les modifications précédentes concernant les formats de portions, le téléversement d'images, OneSignal et la proposition d'activation des notifications après inscription.
 
-Aucune modification volontaire n'a été apportée aux règles de livraison, à Google Maps, aux paiements USSD ou à la livraison, aux fonctionnalités de gestion des commandes, ni au système d'authentification existant en dehors du déclenchement de la proposition de notifications après inscription.
+## Vérifications effectuées
+- Vérification syntaxique TypeScript/TSX des six fichiers modifiés : réussie.
+- Vérification de cohérence des champs `portionFormat` et `portionCount` dans le parcours panier → validation serveur → enregistrement → affichage administratif : effectuée par inspection du code.
+- Vérification des règles de disponibilité par défaut et du libellé d'action du bouton : effectuée par inspection du code.
+- Vérification de l'intégrité de l'archive ZIP après création : réussie.
 
-## Vérifications et limites
+## Tests non exécutés
+- Le build Next.js et le contrôle TypeScript complet n'ont pas pu être exécutés : les dépendances du projet ne sont pas installées dans l'environnement. La tentative d'installation npm a expiré.
+- Les essais réels avec MongoDB, Cloudinary, OneSignal, les navigateurs et les comptes clients doivent être effectués dans l'environnement configuré du restaurant.
 
-- Archive source : vérifiée, sans erreur d'intégrité ZIP.
-- Analyse syntaxique TypeScript/TSX des fichiers modifiés : réussie.
-- Vérification TypeScript complète : tentée, mais non concluante car les dépendances du projet (`next`, `react`, `zod`, `mongodb`, etc.) ne sont pas installées dans l'environnement.
-- Installation des dépendances : impossible dans cet environnement, le cache npm ne contient pas les paquets nécessaires et l'accès au registre npm n'a pas abouti.
-- Build de production et tests navigateur réels (Cloudinary, OneSignal, paiement, GPS) : non exécutables ici. Ils devront être réalisés après installation des dépendances et configuration des variables d'environnement.
+## Instructions de lancement
+1. Décompresser l'archive.
+2. Installer les dépendances avec `npm install`.
+3. Copier `.env.example` vers `.env.local` et renseigner les variables réelles du projet.
+4. Lancer `npm run dev` pour les essais.
+5. Lancer `npm run build` avant le déploiement.
 
-## Lancement
-
-Depuis le dossier du projet :
-
-```bash
-npm install
-cp .env.example .env.local
-# Renseigner les variables réelles dans .env.local
-npm run dev
-```
-
-Pour vérifier le build de production :
-
-```bash
-npm run build
-npm start
-```
-
-Aucune nouvelle variable d'environnement n'a été ajoutée par ces modifications. Ne pas publier de clés privées dans le ZIP.
+Aucun secret réel n'est inclus. Les dossiers `node_modules`, `.next` et les fichiers de cache ne sont pas inclus dans l'archive.

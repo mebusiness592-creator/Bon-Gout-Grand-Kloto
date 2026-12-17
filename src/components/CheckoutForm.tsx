@@ -104,7 +104,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
       </div>
       <div className="panel">
         <h3>Votre commande</h3>
-        {lines.map((l) => <div className="total" key={l.lineId}><span>{l.quantity} × {l.name}{l.portionFormatName ? ` — ${l.portionCount || 1} × ${l.portionFormatName}` : ""}{l.variantLabel ? ` (${l.variantLabel})` : ""}{l.composedDishComponents?.length ? <small style={{ display: "block", color: "var(--muted)" }}>{l.composedDishComponents.join(" · ")}</small> : null}</span><span>{fcfa(l.quantity * l.price)}</span></div>)}
+        {lines.map((l) => <div className="total" key={l.lineId}><span>{l.name} · Quantité générale : {l.quantity}{l.portionFormatName ? ` · ${l.portionCount || 1} ${l.portionFormatName} par configuration · ${(l.portionCount || 1) * l.quantity} portions au total` : ""}{l.variantLabel ? ` (${l.variantLabel})` : ""}{l.composedDishComponents?.length ? <small style={{ display: "block", color: "var(--muted)" }}>{l.composedDishComponents.join(" · ")}</small> : null}</span><span>{fcfa(l.quantity * l.price)}</span></div>)}
         <div className="total"><span>Livraison</span><span>{fee ? fcfa(fee) : "—"}</span></div>
         <div className="total big"><span>Total</span><span>{fcfa(subtotal + fee)}</span></div>
         <button className="btn btn-primary" style={{ width: "100%", marginTop: ".8rem" }} disabled={busy || (!allowUssd && !allowCod)}>{busy ? "Envoi…" : pay === "ussd" ? "Valider et passer au paiement" : "Confirmer la commande"}</button>

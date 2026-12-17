@@ -120,6 +120,16 @@ export function ProductOrder({ p }: { p: Product }) {
 .pd .variant-price{display:block;font-size:.98rem!important;font-weight:900!important;margin-top:.2rem}.pd .variant-price.fixed{color:#15803d}.pd .variant-price.range{color:#dc2626}.pd .acc-description{padding:0 .75rem .55rem 3.55rem}.pd .acc-description p{margin:0;color:var(--muted);font-size:.8rem;line-height:1.4;white-space:pre-line}.pd .acc-description p.clamped{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.pd .acc-description button{border:0;background:none;padding:.25rem 0 0;color:var(--flame);font:inherit;font-size:.78rem;font-weight:800;cursor:pointer}
 .pd-bar{display:grid;grid-template-columns:1fr auto;gap:.5rem .8rem;align-items:center;position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:40;background:#fff;border:1px solid var(--line);border-radius:16px;padding:.7rem .8rem;box-shadow:0 -8px 22px rgba(59,36,24,.14)}
 .pd-bar .btn{grid-column:1/-1}.pd-quantity{min-width:90px}.pd-quantity label{font-size:.72rem;margin:0 0 .2rem}.pd-quantity input{padding:.45rem .5rem;text-align:center}.pd-tot small{display:block;color:var(--muted);font-size:.76rem}.pd-tot strong{font-size:1.2rem}
+.pd-portions-panel{padding:.65rem .75rem}.pd-formats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-top:.5rem}
+.pd-format{display:flex;flex-direction:column;align-items:flex-start;gap:.12rem;min-width:0;padding:.55rem .65rem;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.pd-format strong{font-size:.84rem;line-height:1.2}.pd-format small{font-size:.78rem;color:var(--muted)}
+.pd-format.on{border:2px solid var(--flame);padding:calc(.55rem - 1px) calc(.65rem - 1px);background:#fff5ec;box-shadow:0 0 0 2px #f9731614}
+.pd-portion-stepper{display:flex;align-items:center;gap:.55rem;margin-top:.55rem}
+.pd-portion-stepper button{width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--brown);font-size:1.25rem;font-weight:900;cursor:pointer}
+.pd-portion-stepper button:disabled{opacity:.4;cursor:not-allowed}
+.pd-portion-stepper output{min-width:78px;text-align:center;font-weight:900}
+.pd-portion-stepper small{display:block;color:var(--muted);font-size:.7rem;font-weight:500}
+
 @media(min-width:900px){.pd{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start;gap:1.5rem}.pd-media{aspect-ratio:4/3;max-height:none;position:sticky;top:90px}.pd-bar{grid-column:2}}
 @media(min-width:1080px){.pd-bar{bottom:12px}}`;
   const longDesc = (p.description || "").length > 140;
@@ -187,12 +197,23 @@ export function ProductOrder({ p }: { p: Product }) {
               </div>
             </section>);
         })}
-        {availablePortionFormats.length > 0 && <section className="pdg" style={{ padding: ".75rem" }}>
-          <strong>Format de portion</strong>
-          <select value={selectedPortionFormat?.id || ""} onChange={(e) => setPortionFormatId(e.target.value)} style={{ width: "100%", marginTop: ".4rem" }}>
-            {availablePortionFormats.map((fmt) => <option key={fmt.id} value={fmt.id}>{fmt.name} — {fcfa(fmt.price)}</option>)}
-          </select>
-          <div className="pd-quantity" style={{ marginTop: ".6rem" }}><label htmlFor="pd-portions">Nombre de portions</label><input id="pd-portions" type="number" min={1} max={30} value={portionCount} onChange={(e) => setPortionCount(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
+        {availablePortionFormats.length > 0 && <section className="pdg pd-portions-panel">
+          <div className="pdg-h" style={{ padding: 0, border: 0, background: "transparent" }}>
+            <span className="pdg-t"><strong>Choisissez votre portion</strong><small>Les formats et leurs prix sont affichés séparément.</small></span>
+          </div>
+          <div className="pd-formats" role="group" aria-label="Formats de portions">
+            {availablePortionFormats.map((fmt) => <button key={fmt.id} type="button" className={`pd-format ${selectedPortionFormat?.id === fmt.id ? "on" : ""}`} aria-pressed={selectedPortionFormat?.id === fmt.id} onClick={() => setPortionFormatId(fmt.id)}>
+              <strong>{fmt.name}</strong><small>{fcfa(fmt.price)} / portion</small>
+            </button>)}
+          </div>
+          <div style={{ marginTop: ".65rem" }}>
+            <strong style={{ fontSize: ".85rem" }}>Nombre de portions</strong>
+            <div className="pd-portion-stepper">
+              <button type="button" aria-label="Diminuer le nombre de portions" disabled={portionCount <= 1} onClick={() => setPortionCount((n) => Math.max(1, n - 1))}>−</button>
+              <output aria-live="polite">{portionCount}<small>portion(s)</small></output>
+              <button type="button" aria-label="Augmenter le nombre de portions" disabled={portionCount >= 30} onClick={() => setPortionCount((n) => Math.min(30, n + 1))}>+</button>
+            </div>
+          </div>
         </section>}
         {msg && <div id="pd-msg" className="err" role="alert" style={{ margin: 0 }}>{msg}</div>}
         </> : null}
