@@ -108,6 +108,7 @@ export function ImageUploader({ value, onChange, max = 6, video = false, videoOn
   const [pct, setPct] = useState(0);
   const [progressLabel, setProgressLabel] = useState("");
   const [err, setErr] = useState("");
+  const [dragging, setDragging] = useState(false);
   const allowVideo = video || videoOnly;
 
   async function upload(file: File, onProgress: (n: number) => void): Promise<{ url: string; kind: "image" | "video" }> {
@@ -135,9 +136,7 @@ export function ImageUploader({ value, onChange, max = 6, video = false, videoOn
     return { url: result.secure_url, kind };
   }
 
-  async function pick(e: React.ChangeEvent<HTMLInputElement>) {
-    const files: File[] = Array.from(e.target.files || []);
-    e.target.value = "";
+  async function processFiles(files: File[]) {
     if (!files.length) return;
     const slots = max === 1 ? 1 : Math.max(0, max - value.length);
     if (slots === 0) { setErr(`Limite atteinte : ${max} fichier(s).`); return; }
@@ -163,9 +162,21 @@ export function ImageUploader({ value, onChange, max = 6, video = false, videoOn
     setBusy(false); setPct(0); setProgressLabel("");
   }
 
+  async function pick(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    await processFiles(files);
+  }
+
+  function drop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault(); setDragging(false);
+    if (busy) return;
+    void processFiles(Array.from(e.dataTransfer.files || []));
+  }
+
   const label = videoOnly ? "Ajouter une vidéo" : max === 1 && value.length ? "Remplacer" : video ? "Ajouter photo / vidéo" : "Ajouter des photos";
   return (
-    <div>
+    <div data-uploading={busy ? "true" : "false"} onDragEnter={(e) => { e.preventDefault(); if (!busy) setDragging(true); }} onDragOver={(e) => { e.preventDefault(); if (!busy) e.dataTransfer.dropEffect = "copy"; }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={drop}>
       <div className="uploads">
         {value.map((u) => (
           <div className="th" key={u}>
@@ -174,7 +185,7 @@ export function ImageUploader({ value, onChange, max = 6, video = false, videoOn
           </div>
         ))}
       </div>
-      {(max === 1 || value.length < max) && <button type="button" className="btn btn-ghost btn-sm" style={{ color: "var(--brown)" }} disabled={busy} onClick={() => ref.current?.click()}><Upload size={15} /> {busy ? `Envoi… ${pct}%` : label}</button>}
+      {(max === 1 || value.length < max) && <div role="button" tabIndex={busy ? -1 : 0} onClick={() => !busy && ref.current?.click()} onKeyDown={(e) => { if (!busy && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); ref.current?.click(); } }} style={{ display: "inline-flex", alignItems: "center", gap: ".5rem", padding: ".65rem .8rem", marginTop: ".35rem", border: `1px dashed ${dragging ? "var(--green, #16834a)" : "var(--line)"}`, borderRadius: 12, background: dragging ? "#effaf2" : "#fffdf9", color: "var(--brown)", cursor: busy ? "wait" : "pointer", outline: "none" }}><Upload size={16} /> {busy ? `Envoi… ${pct}%` : dragging ? "Déposez le fichier ici" : `${label} — ou glissez-déposez ici`}</div>}
       {busy && <><small className="muted" style={{ display: "block", marginTop: ".35rem" }}>{progressLabel}</small><div className="bar"><i style={{ width: `${pct}%` }} /></div></>}
       <input ref={ref} type="file" hidden multiple={max > 1} accept={(videoOnly ? VID : video ? [...IMG, ...VID] : IMG).join(",")} onChange={pick} />
       {err && <div className="err" role="alert">{err}</div>}

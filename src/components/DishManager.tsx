@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
 import { DISH_CSS } from "./OrderBlocks";
 import { groupsOf } from "@/lib/options";
@@ -36,7 +36,7 @@ function toForm(item?: Product): Form {
     sauces: find("sauce").map((i) => ({ ...i, free: i.free ?? typeof i.priceMin !== "number" })),
     extras: find("extra").map((i) => ({ ...i, free: i.free === true })),
     others: groups.filter((g) => !g.role && g.id !== "legacy"),
-    vMulti: item?.allowMultipleVariants ?? true,
+    vMulti: item ? (item.allowMultipleVariants ?? true) : false,
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [],
@@ -81,7 +81,7 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
         return (
           <div className="ditem" key={it.id}>
             <div className="ditem-top">
-              <input placeholder={mode === "variant" ? "Nom de la variante (ex. Igname)" : mode === "sauce" ? "Nom de la sauce (ex. Arachide)" : "Nom (ex. Poulet, Poisson braisé, Alloco)"} value={it.label} maxLength={80} onChange={(e) => set(i, { label: e.target.value })} />
+              <input placeholder={mode === "variant" ? "Nom du format (ex. Demi-portion, Portion normale, Grande portion)" : mode === "sauce" ? "Nom de la sauce (ex. Arachide)" : "Nom (ex. Poulet, Poisson braisé, Alloco)"} value={it.label} maxLength={80} onChange={(e) => set(i, { label: e.target.value })} />
               <button type="button" className="btn btn-sm btn-danger" aria-label="Supprimer" onClick={() => onChange(items.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
             </div>
             <textarea rows={2} placeholder="Description (facultatif)" maxLength={600} value={it.description || ""} onChange={(e) => set(i, { description: e.target.value })} style={{ margin: ".5rem 0" }} />
@@ -191,6 +191,15 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     await fetch(`/api/admin/plats/${it._id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ available: !it.available }) });
     router.refresh();
   }
+  async function toggleHomeFeatured(it: Product) {
+    if (!it.homeFeatured && items.filter((x) => x.homeFeatured).length >= 4) {
+      alert("Vous avez déjà 4 plats en vedette sur l’accueil. Retirez d’abord une étoile.");
+      return;
+    }
+    const r = await fetch(`/api/admin/plats/${it._id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ homeFeatured: !it.homeFeatured }) });
+    if (r.ok) router.refresh();
+    else { const d = await r.json().catch(() => ({})); alert(d.error || "Impossible de modifier les vedettes de l’accueil."); }
+  }
 
   return (
     <div>
@@ -200,9 +209,9 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
         <button className="btn btn-primary btn-sm" onClick={() => open()}><Plus size={16} /> Ajouter un plat</button>
       </div>
       <div className="scroll" style={{ marginTop: "1rem" }}>
-        <table className="tbl"><thead><tr><th>Photo</th><th>Plat</th><th>Spécialité</th><th>Prix</th><th>Dispo</th><th /></tr></thead>
+        <table className="tbl"><thead><tr><th>Photo</th><th>Plat</th><th>Spécialité</th><th>Prix</th><th>Dispo</th><th>Accueil</th><th /></tr></thead>
           <tbody>
-            {items.length === 0 && <tr><td colSpan={6} className="muted">Aucun plat pour le moment.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={7} className="muted">Aucun plat pour le moment.</td></tr>}
             {items.map((it) => {
               const g = groupsOf(it);
               const n = (r: string) => g.find((x) => x.role === r)?.items.length || 0;
@@ -212,6 +221,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                   <td><strong>{it.name}</strong>{it.homeFeatured && <span className="dchip" style={{ marginLeft: ".35rem", color: "#a16207" }}>⭐ Vedette accueil</span>}<div className="dchips">{n("variant") > 0 && <span className="dchip">{n("variant")} variante(s)</span>}{n("sauce") > 0 && <span className="dchip">{n("sauce")} sauce(s)</span>}{n("extra") > 0 && <span className="dchip">{n("extra")} accompagnement(s)</span>}{it.composedDishes?.length ? <span className="dchip">{it.composedDishes.length} recette(s) composée(s)</span> : null}</div></td>
                   <td>{(it.categoryIds?.length ? it.categoryIds : it.categoryId ? [it.categoryId] : []).map((id) => catName[id]).filter(Boolean).join(", ") || it.category || "—"}</td>
                   <td>{g.some((x) => x.role === "variant" && x.items.length > 0) ? "Selon variante" : priceLabel(it)}</td><td>{it.available ? "Oui" : "Non"}</td>
+                  <td><button type="button" className="btn btn-sm btn-light" onClick={() => toggleHomeFeatured(it)} aria-label={it.homeFeatured ? "Retirer des vedettes de l’accueil" : "Mettre en vedette sur l’accueil"} title={it.homeFeatured ? "Retirer de l’accueil" : "Mettre en vedette sur l’accueil"} style={{ minWidth: 38, color: it.homeFeatured ? "#b7791f" : "#777" }}><Star size={17} fill={it.homeFeatured ? "currentColor" : "none"} /></button></td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                     <button className="btn btn-sm btn-light" onClick={() => toggle(it)}>{it.available ? "Désactiver" : "Activer"}</button>{" "}
                     <button className="btn btn-sm btn-light" aria-label="Modifier" onClick={() => open(it)}><Pencil size={14} /></button>{" "}
@@ -258,8 +268,8 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <small className="muted">L&apos;image principale, la galerie et la vidéo défilent automatiquement sur la fiche du plat. Vidéo : MP4, WebM ou MOV, 80 Mo maximum.</small>
               </Section>
 
-              <Section n={3} force={errSec === 3 ? errTick : 0} title="Variantes du plat" hint={f.name.trim() ? `Variantes possibles de ${f.name.trim()}` : "Ajoutez les différentes variantes de ce plat"} count={f.variants.length} open={f.variants.length > 0}>
-                <p className="muted" style={{ margin: ".6rem 0 0" }}>Dès que vous ajoutez une première variante, le prix du plat principal est automatiquement supprimé. Chaque variante doit avoir son propre prix minimum et peut avoir un prix maximum.</p>
+              <Section n={3} force={errSec === 3 ? errTick : 0} title="Formats, portions et variantes" hint={f.name.trim() ? `Formats ou variantes possibles de ${f.name.trim()}` : "Ajoutez les formats, portions ou variantes de ce plat"} count={f.variants.length} open={f.variants.length > 0}>
+                <p className="muted" style={{ margin: ".6rem 0 0" }}>Ajoutez ici les formats proposés pour ce plat (ex. demi-portion, portion normale, grande portion). Indiquez un prix fixe dans « Prix minimum » et laissez « Prix maximum » vide : le client choisira simplement un format et son tarif. Si vous souhaitez proposer plusieurs choix cumulables, activez cette option ci-dessous.</p>
                 <GroupRules idp="gv" multi={f.vMulti} req={true} onMulti={(v) => set({ vMulti: v })} onReq={() => {}} requiredLocked />
                 <ItemsEditor mode="variant" items={f.variants} onChange={(v) => set({ variants: v, ...(v.length ? { priceMin: "", priceMax: "", promoPrice: "" } : {}) })} addLabel="Ajouter une variante" />
               </Section>

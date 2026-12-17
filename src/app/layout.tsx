@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { CartProvider } from "@/components/CartProvider";
 import { getCurrentUser } from "@/lib/auth";
+import { AutoRefresh } from "@/components/AutoRefresh";
 
 export const metadata: Metadata = {
   title: { default: "Bon Goût du Grand Kloto — Restaurant & produits locaux", template: "%s | Bon Goût du Grand Kloto" },
@@ -14,7 +15,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user = await getCurrentUser();
   return (
     <html lang="fr">
-      <body><CartProvider authenticated={Boolean(user)}>{children}</CartProvider></body>
+      <body><AutoRefresh /><CartProvider authenticated={Boolean(user)}>{children}</CartProvider></body>
     </html>
   );
 }
