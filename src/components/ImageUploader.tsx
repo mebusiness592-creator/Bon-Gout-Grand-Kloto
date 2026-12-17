@@ -168,10 +168,36 @@ export function ImageUploader({ value, onChange, max = 6, video = false, videoOn
     await processFiles(files);
   }
 
+  async function processDroppedUrl(url: string) {
+    const cleaned = url.trim();
+    if (!/^https:\/\//i.test(cleaned)) { setErr("Déposez une image HTTPS ou enregistrez-la sur votre ordinateur avant de l'importer."); return; }
+    try {
+      setBusy(true); setErr("Récupération de l'image depuis Internet…");
+      const response = await fetch(cleaned, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error("Le site source refuse le téléchargement.");
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) throw new Error("L'adresse ne correspond pas à une image.");
+      const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+      const file = new File([blob], `image-importee.${ext}`, { type: blob.type });
+      setErr(""); setBusy(false);
+      await processFiles([file]);
+    } catch {
+      setBusy(false);
+      setErr("Impossible de récupérer cette image depuis ce site (protection CORS, accès privé ou téléchargement bloqué). Enregistrez l'image sur votre ordinateur, puis déposez le fichier ici.");
+    }
+  }
   function drop(e: React.DragEvent<HTMLDivElement>) {
     e.preventDefault(); setDragging(false);
     if (busy) return;
-    void processFiles(Array.from(e.dataTransfer.files || []));
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length) { void processFiles(files); return; }
+    const raw = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+    const fromText = raw.split("\n").map((x) => x.trim()).find((x) => /^https:\/\//i.test(x) && !x.startsWith("#"));
+    const html = e.dataTransfer.getData("text/html");
+    const fromHtml = html.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
+    const url = fromText || fromHtml;
+    if (url) void processDroppedUrl(url);
+    else setErr("Aucun fichier image détecté. Essayez de déposer directement l'image ou enregistrez-la sur votre ordinateur.");
   }
 
   const label = videoOnly ? "Ajouter une vidéo" : max === 1 && value.length ? "Remplacer" : video ? "Ajouter photo / vidéo" : "Ajouter des photos";

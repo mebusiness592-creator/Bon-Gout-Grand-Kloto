@@ -9,6 +9,7 @@ const productBase = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).optional(),
   priceText: z.string().trim().min(1).max(40),
+  portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(60), price: z.number().int().min(0).max(100_000_000) })).max(30).optional(),
   promoPrice: z.number().int().min(0).nullable().optional(),
   categoryId: z.string().nullable().optional(),
   categoryIds: z.array(z.string()).max(20).optional(),
@@ -28,7 +29,7 @@ const productBase = z.object({
     items: z.array(z.object({
       id: z.string().min(1).max(40), label: z.string().trim().min(1).max(80), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional(),
       priceMin: z.number().int().min(0).max(100_000_000).nullable().optional(), priceMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
-      free: z.boolean().optional(), requiredForOrder: z.boolean().optional(),
+      free: z.boolean().optional(), requiredForOrder: z.boolean().optional(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(60), price: z.number().int().min(0).max(100_000_000) })).max(30).optional(),
     })).min(1).max(40),
   })).max(10).optional(),
   mealTime: z.enum(["matin", "midi", "soir"]).nullable().optional(),
@@ -77,10 +78,16 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
       if (pr.max) doc.promoPrice = null;
     }
     if (Array.isArray(doc.variants)) doc.variants = (doc.variants as { id: string; label: string; image?: string; description?: string }[]).map((v) => ({ id: v.id, label: v.label, image: v.image || "", description: v.description || "" }));
+    if (Array.isArray(doc.portionFormats)) {
+      const formats = doc.portionFormats as { id: string; name: string; price: number }[];
+      const ids = new Set<string>();
+      for (const f of formats) { if (ids.has(f.id)) return { error: "Deux formats de portions possèdent le même identifiant." }; ids.add(f.id); f.name = f.name.trim(); }
+    }
     if (Array.isArray(doc.optionGroups)) {
-      type Item = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean; requiredForOrder?: boolean };
+      type Item = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean; requiredForOrder?: boolean; portionFormats?: { id: string; name: string; price: number }[] };
       const groups = doc.optionGroups as { id: string; label: string; role?: "variant" | "sauce" | "extra"; required?: boolean; multiple?: boolean; items: Item[] }[];
       for (const g of groups) for (const it of g.items) {
+        if (it.portionFormats) { const ids = new Set<string>(); for (const f of it.portionFormats) { if (ids.has(f.id)) return { error: `Format en double pour « ${it.label} ».` }; ids.add(f.id); } }
         let min = typeof it.priceMin === "number" ? it.priceMin : null;
         let max = typeof it.priceMax === "number" ? it.priceMax : null;
         if (min === null && max !== null) { min = max; }

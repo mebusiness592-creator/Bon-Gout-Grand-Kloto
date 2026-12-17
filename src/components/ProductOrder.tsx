@@ -15,7 +15,7 @@ export function ProductOrder({ p }: { p: Product }) {
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
   const vg = groups.find((g) => g.role === "variant");
   const hasVariants = Boolean(vg && vg.items.length > 0);
-  const range = !hasVariants && isRange(p);
+  const range = !hasVariants && isRange(p) && !p.portionFormats?.length;
   const media = [...(p.images?.length ? p.images : p.imageUrl ? [p.imageUrl] : []), ...(p.videos || [])];
   const [sel, setSel] = useState<Sel>({});
   const [orderMode, setOrderMode] = useState<"ready" | "custom">(p.composedDishes?.length ? "ready" : "custom");
@@ -23,6 +23,8 @@ export function ProductOrder({ p }: { p: Product }) {
   const selectedPreset = p.composedDishes?.find((d) => d.id === presetId);
   const [amount, setAmount] = useState(String(p.price));
   const [qty, setQty] = useState(1);
+  const [portionFormatId, setPortionFormatId] = useState("");
+  const [portionCount, setPortionCount] = useState(1);
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
@@ -37,7 +39,11 @@ export function ProductOrder({ p }: { p: Product }) {
     ? (vPriced && vg ? selectedVariants.reduce((total, it) => total + amountOf(it, sel[vg.id][it.id]), 0) : 0)
     : range ? Number(amount) : effectivePrice(p);
   const extras = groups.reduce((s, g) => (g.role === "variant" ? s : s + g.items.reduce((t, it) => { const t0 = sel[g.id]?.[it.id]; return t0 === undefined ? t : t + (amountOf(it, t0) || 0); }, 0)), 0);
-  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(dishUnit) ? dishUnit : 0) + extras;
+  const activeVariant = selectedVariants.length === 1 ? selectedVariants[0] : undefined;
+  const availablePortionFormats = activeVariant?.portionFormats?.length ? activeVariant.portionFormats : (!hasVariants ? p.portionFormats || [] : []);
+  const selectedPortionFormat = availablePortionFormats.find((f) => f.id === portionFormatId) || availablePortionFormats[0];
+  const portionBase = availablePortionFormats.length ? (selectedPortionFormat?.price || 0) * portionCount : dishUnit;
+  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + extras;
 
   function toggle(g: OptionGroup, it: OptionItem) {
     setSel((prev) => {
@@ -63,6 +69,8 @@ export function ProductOrder({ p }: { p: Product }) {
       if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
+    if (selectedVariants.length > 1 && selectedVariants.some((it) => it.portionFormats?.length)) return fail("Les variantes avec formats de portions doivent être commandées séparément. Choisissez une seule variante.", vg?.id);
+    if (availablePortionFormats.length && (!selectedPortionFormat || portionCount < 1 || portionCount > 30)) return fail("Choisissez un format et un nombre de portions valide.");
     if (range && (!Number.isInteger(dishUnit) || dishUnit < p.price || dishUnit > (p.priceMax as number))) return fail(`Entrez un montant entre ${fcfa(p.price)} et ${fcfa(p.priceMax as number)}.`, "dish");
     const options: CartOption[] = [];
     for (const g of groups) {
@@ -70,7 +78,7 @@ export function ProductOrder({ p }: { p: Product }) {
       if (g.required && !chosen.length) return fail(`Veuillez choisir : ${g.label}.`, g.id);
       for (const it of chosen) {
         const k = itemKind(it); const a = amountOf(it, sel[g.id][it.id]);
-        if (k === "range" && (!Number.isInteger(a) || a < (it.priceMin as number) || a > (it.priceMax as number))) return fail(`« ${it.label} » : entrez un montant entre ${fcfa(it.priceMin as number)} et ${fcfa(it.priceMax as number)}.`, g.id);
+        if (k === "range" && !(g.role === "variant" && it.portionFormats?.length) && (!Number.isInteger(a) || a < (it.priceMin as number) || a > (it.priceMax as number))) return fail(`« ${it.label} » : entrez un montant entre ${fcfa(it.priceMin as number)} et ${fcfa(it.priceMax as number)}.`, g.id);
         options.push({ groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(it.free === true ? { free: true } : {}), ...(k === "none" ? {} : { amount: a }) });
       }
     }
@@ -80,7 +88,7 @@ export function ProductOrder({ p }: { p: Product }) {
       if (!mandatoryItems.length || !mandatorySelected) return fail("Veuillez choisir au moins un accompagnement obligatoire (viande ou poisson).", groups.find((g) => g.role === "extra")?.id);
     }
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
-    if (add({ productId: p._id, name: p.name, price: unit, baseUnit: range && !hasVariants ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); }
+    if (add({ productId: p._id, name: p.name, price: unit, portionFormatId: selectedPortionFormat?.id, portionFormatName: selectedPortionFormat?.name, portionCount: availablePortionFormats.length ? portionCount : undefined, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}
 .pd-media{position:relative;width:100%;aspect-ratio:16/10;max-height:230px;border-radius:16px;overflow:hidden;background:var(--sand)}
@@ -172,13 +180,20 @@ export function ProductOrder({ p }: { p: Product }) {
                           {(p.requireMandatoryExtra && it.requiredForOrder) ? <small>Obligatoire au moins un choix</small> : it.free === true ? <small>Gratuit</small> : k === "none" ? <small>Inclus</small> : k === "fixed" ? <small className={g.role === "variant" ? "variant-price fixed" : ""}>{`${g.role === "variant" ? "" : "+ "}${fcfa(it.priceMin as number)}`}</small> : <small className={g.role === "variant" ? "variant-price range" : ""}>{`De ${fcfa(it.priceMin as number)} à ${fcfa(it.priceMax as number)}`}</small>}</span>
                       </button>
                       {g.role === "variant" && it.description && (() => { const key = `${g.id}:${it.id}`; const expanded = Boolean(expandedVariants[key]); return <div className="acc-description"><p className={expanded ? "" : "clamped"}>{it.description}</p>{it.description.length > 55 && <button type="button" onClick={() => setExpandedVariants((prev) => ({ ...prev, [key]: !prev[key] }))}>{expanded ? "Voir moins" : "Voir plus"}</button>}</div>; })()}
-                      {on && k === "range" && <div className="acc-amt"><label>Votre montant pour « {it.label} » (FCFA)</label>
+                      {on && k === "range" && !(g.role === "variant" && it.portionFormats?.length) && <div className="acc-amt"><label>Votre montant pour « {it.label} » (FCFA)</label>
                         <input type="number" inputMode="numeric" min={it.priceMin as number} max={it.priceMax as number} step={50} value={sel[g.id][it.id]} onChange={(e) => setAmt(g, it, e.target.value)} /></div>}
                     </div>);
                 })}
               </div>
             </section>);
         })}
+        {availablePortionFormats.length > 0 && <section className="pdg" style={{ padding: ".75rem" }}>
+          <strong>Format de portion</strong>
+          <select value={selectedPortionFormat?.id || ""} onChange={(e) => setPortionFormatId(e.target.value)} style={{ width: "100%", marginTop: ".4rem" }}>
+            {availablePortionFormats.map((fmt) => <option key={fmt.id} value={fmt.id}>{fmt.name} — {fcfa(fmt.price)}</option>)}
+          </select>
+          <div className="pd-quantity" style={{ marginTop: ".6rem" }}><label htmlFor="pd-portions">Nombre de portions</label><input id="pd-portions" type="number" min={1} max={30} value={portionCount} onChange={(e) => setPortionCount(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
+        </section>}
         {msg && <div id="pd-msg" className="err" role="alert" style={{ margin: 0 }}>{msg}</div>}
         </> : null}
       </div>
@@ -187,7 +202,7 @@ export function ProductOrder({ p }: { p: Product }) {
         {out ? <button className="btn btn-ghost" disabled>Indisponible</button> : (
           <>
             <div className="pd-tot"><small>Total ({qty} × {fcfa(unit)})</small><strong>{fcfa(unit * qty)}</strong></div>
-            <div className="pd-quantity"><label htmlFor="pd-qty">Quantité</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
+            <div className="pd-quantity"><label htmlFor="pd-qty">Quantité générale</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
             <button type="button" className="btn btn-primary" onClick={click}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> Ajouter au panier</>}</button>
           </>)}
       </div>

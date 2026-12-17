@@ -47,15 +47,42 @@ export function RegisterForm() {
   const nextQuery = searchParams.toString();
   const { setAuthenticated } = useCart();
   const [f, setF] = useState({ lastName: "", firstName: "", phone: "", email: "", password: "", confirmPassword: "" });
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [pushOffer, setPushOffer] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr("");
     if (f.password !== f.confirmPassword) return setErr("Les mots de passe ne correspondent pas.");
     setBusy(true);
     const { ok, d } = await post("/api/auth/register", f);
-    if (ok) { setAuthenticated(true); router.replace(destination(d.role)); router.refresh(); } else { setErr(d.error || "Inscription impossible."); setBusy(false); }
+    if (ok) { setAuthenticated(true); setPushOffer(true); setBusy(false); } else { setErr(d.error || "Inscription impossible."); setBusy(false); }
   }
+  function continueAfterRegistration() { router.replace(destination("customer")); router.refresh(); }
+  function activatePush() {
+    if (!process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID) { continueAfterRegistration(); return; }
+    const w = window as Window & { OneSignalDeferred?: Array<(os: any) => void | Promise<void>> };
+    let finished = false;
+    let fallback: number | undefined;
+    const finish = () => { if (!finished) { finished = true; if (fallback !== undefined) window.clearTimeout(fallback); continueAfterRegistration(); } };
+    fallback = window.setTimeout(finish, 5000);
+    w.OneSignalDeferred = w.OneSignalDeferred || [];
+    w.OneSignalDeferred.push(async (OS) => {
+      try { if (OS.Notifications.permission !== true && OS.Notifications.permission !== false) await OS.Notifications.requestPermission(); }
+      catch { /* l'inscription reste acquise même si les notifications échouent */ }
+      finish();
+    });
+    if (!document.getElementById("onesignal-sdk")) {
+      const script = document.createElement("script"); script.id = "onesignal-sdk"; script.defer = true;
+      script.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js"; document.head.appendChild(script);
+    }
+  }
+  if (pushOffer) return <div className="form panel">
+    <h1 style={{ fontSize: "1.8rem" }}>Bienvenue chez Bon Goût !</h1>
+    <p>Votre compte a été créé avec succès.</p>
+    <h2 style={{ fontSize: "1.1rem" }}>Restez informé avec Bon Goût !</h2>
+    <p>Activez les notifications pour recevoir nos actualités, nos nouveautés et les informations concernant vos commandes.</p>
+    <button type="button" className="btn btn-primary" style={{ width: "100%" }} onClick={activatePush}>Activer les notifications</button>
+    <button type="button" className="btn btn-ghost" style={{ width: "100%", marginTop: ".5rem" }} onClick={continueAfterRegistration}>Plus tard</button>
+  </div>;
   return (
     <form className="form panel" onSubmit={submit}>
       <h1 style={{ fontSize: "1.8rem" }}>Créer un compte</h1>

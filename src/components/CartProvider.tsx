@@ -4,7 +4,7 @@ import type { Section } from "@/lib/types";
 
 export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number; free?: boolean };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
+export type CartLine = { portionFormatId?: string; portionFormatName?: string; portionCount?: number; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean; setAuthenticated: (value: boolean) => void;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => boolean;
@@ -26,7 +26,7 @@ export function CartProvider({ children, authenticated }: { children: React.Reac
 
   const add = useCallback((l: Omit<CartLine, "quantity" | "lineId">, qty = 1) => {
     const sig = (l.options || []).map((o) => `${o.groupId}.${o.itemId}.${o.amount ?? ""}`).sort().join("|");
-    const lineId = `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
+    const lineId = l.portionFormatId ? `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}:${l.portionFormatId}:${l.portionCount ?? 1}` : `${l.productId}:${sig}:${l.baseUnit ?? ""}:${l.composedDishId ?? ""}`;
     let current = lines;
     if (!ready && typeof window !== "undefined") {
       try { const raw = localStorage.getItem(KEY); if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) current = parsed as CartLine[]; } } catch { /* panier vide */ }
