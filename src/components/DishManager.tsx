@@ -40,7 +40,7 @@ function toForm(item?: Product): Form {
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
     eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [], portionFormatsEnabled: Boolean(item?.portionFormats?.length), portionFormats: item?.portionFormats || [],
-    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available === true : false, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
+    mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available === true : true, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
   };
 }
 
