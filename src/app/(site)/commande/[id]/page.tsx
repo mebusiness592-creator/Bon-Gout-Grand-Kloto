@@ -30,7 +30,16 @@ export default async function Confirmation({ params, searchParams }: { params: P
       <p>Numéro de commande : <strong>{o.reference}</strong> · {fdate(o.createdAt)}</p>
       <div className="panel">
         <p><StatusBadge kind="order" value={o.status} withKind /><StatusBadge kind="payment" value={o.paymentStatus} withKind /><StatusBadge kind="delivery" value={o.deliveryStatus} withKind /></p>
-        {o.items.map((i, k) => <div className="oline" key={k}>{i.image ? <img src={i.image} alt="" /> : <div className="ph">🍽️</div>}<span>{i.quantity} × {i.name}{i.variantLabel ? <><br /><small className="muted">{i.variantLabel}</small></> : null}{i.composedDish?.components?.length ? <><br /><small className="muted">{i.composedDish.components.join(" · ")}</small></> : null}</span><strong>{fcfa(i.quantity * i.unitPrice)}</strong></div>)}
+        {o.items.map((i, k) => <div className="oline" key={k}>
+          {i.image ? <img src={i.image} alt="" /> : <div className="ph">🍽️</div>}
+          <span><strong>{i.quantity} × {i.name}</strong>
+            {i.variantDetails?.length ? i.variantDetails.map((v) => <small className="muted" key={v.variantId} style={{ display: "block" }}><strong>{v.variantLabel}</strong>{v.portionFormats.length ? ` : ${v.portionFormats.map((f) => `${f.name} (${fcfa(f.price)})`).join(", ")}` : ` : sans format (${fcfa(v.basePrice)})`}</small>) : i.variantLabel ? <small className="muted" style={{ display: "block" }}>{i.variantLabel}</small> : null}
+            {!i.variantDetails?.length && i.portionFormats?.map((f) => <small className="muted" key={f.id} style={{ display: "block" }}>{f.name} : {fcfa(f.price)}</small>)}
+            {(i.options || []).filter((option) => option.role !== "variant").length > 0 && <small className="muted" style={{ display: "block" }}>Autres choix : {(i.options || []).filter((option) => option.role !== "variant").map((option) => option.label).join(", ")}</small>}
+            {i.composedDish?.components?.length ? <small className="muted" style={{ display: "block" }}>{i.composedDish.components.join(" · ")}</small> : null}
+            <small className="muted" style={{ display: "block" }}>Quantité générale : {i.quantity}</small>
+          </span><strong>{fcfa(i.quantity * i.unitPrice)}</strong>
+        </div>)}
         {typeof o.deliveryFee === "number" && <div className="total"><span>Livraison</span><span>{fcfa(o.deliveryFee)}</span></div>}
         <div className="total big"><span>Total</span><span>{fcfa(o.total)}</span></div>
         <p className="muted">Livraison : {o.address}{o.city ? `, ${o.city}` : ""}{o.location ? " (position GPS enregistrée)" : ""}</p>

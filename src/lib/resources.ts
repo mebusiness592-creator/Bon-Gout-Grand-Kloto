@@ -164,7 +164,7 @@ export async function prepare(name: string, body: unknown, mode: "create" | "upd
     if (mode === "create") {
       const images = Array.isArray(doc.images) ? doc.images as string[] : [];
       if (!images.length || !images[0]) return { error: "Ajoutez une image principale du plat avant de l’enregistrer." };
-      doc.available = doc.available ?? true; doc.images = images; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString();
+      doc.available = doc.available ?? false; doc.images = images; doc.videos = doc.videos ?? []; doc.createdAt = new Date().toISOString();
     }
   }
   if (def.collection === "categories" && mode === "create") doc.order = doc.order ?? 0;

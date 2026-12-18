@@ -2,9 +2,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Section } from "@/lib/types";
 
-export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; amount?: number; free?: boolean };
+export type CartOption = { groupId: string; groupLabel: string; itemId: string; label: string; role?: "variant" | "sauce" | "extra"; amount?: number; free?: boolean };
+export type CartVariantPortionGroup = { variantId: string; variantLabel: string; basePrice: number; formats: { id: string; name: string; price: number }[] };
 /** price = prix unitaire total (plat + accompagnements) ; baseUnit = montant choisi pour le plat lui-même (prix à fourchette uniquement). */
-export type CartLine = { portionFormatId?: string; portionFormatName?: string; portionFormats?: { id: string; name: string; price: number }[]; portionExtraPrice?: number; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
+export type CartLine = { portionFormatId?: string; portionFormatName?: string; portionFormats?: { id: string; name: string; price: number }[]; variantPortionGroups?: CartVariantPortionGroup[]; portionExtraPrice?: number; lineId: string; productId: string; variantLabel?: string; options?: CartOption[]; baseUnit?: number; composedDishId?: string; composedDishName?: string; composedDishDescription?: string; composedDishComponents?: string[]; name: string; price: number; image?: string; section: Section; quantity: number };
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number; ready: boolean; setAuthenticated: (value: boolean) => void;
   add: (l: Omit<CartLine, "quantity" | "lineId">, qty?: number) => boolean;
@@ -48,8 +49,18 @@ export function CartProvider({ children, authenticated }: { children: React.Reac
           for (const fmt of (l.portionFormats || [])) if (!formats.some((f) => f.id === fmt.id)) formats.push(fmt);
           const addedFormat = formats.length > previousCount;
           const extra = l.portionExtraPrice ?? x.portionExtraPrice ?? 0;
-          return { ...x, portionFormats: formats, portionFormatId: undefined, portionFormatName: undefined,
-            portionExtraPrice: extra, price: formats.length ? formats.reduce((sum, f) => sum + f.price, 0) + extra * formats.length : x.price,
+          const groups = (x.variantPortionGroups || []).map((g) => ({ ...g, formats: [...g.formats] }));
+          for (const incoming of (l.variantPortionGroups || [])) {
+            const existing = groups.find((g) => g.variantId === incoming.variantId);
+            if (!existing) groups.push({ ...incoming, formats: [...incoming.formats] });
+            else {
+              const merged = [...existing.formats];
+              for (const fmt of incoming.formats) if (!merged.some((f) => f.id === fmt.id)) merged.push(fmt);
+              existing.formats = merged;
+            }
+          }
+          return { ...x, portionFormats: formats, variantPortionGroups: groups.length ? groups : undefined, portionFormatId: undefined, portionFormatName: undefined,
+            portionExtraPrice: extra, price: formats.length ? formats.reduce((sum, f) => sum + f.price, 0) + extra * formats.length + groups.reduce((sum, g) => sum + g.basePrice, 0) : x.price,
             quantity: Math.min(30, addedFormat ? Math.max(x.quantity, qty) : x.quantity + qty) };
         });
       } else next = [...next, { ...l, lineId, quantity: Math.min(30, qty) }];

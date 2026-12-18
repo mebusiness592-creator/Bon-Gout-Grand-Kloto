@@ -101,7 +101,7 @@ export function ProductOrder({ p }: { p: Product }) {
       for (const it of chosen) {
         const k = itemKind(it); const a = amountOf(it, sel[g.id][it.id]);
         if (k === "range" && !(g.role === "variant" && it.portionFormats?.length) && (!Number.isInteger(a) || a < (it.priceMin as number) || a > (it.priceMax as number))) return fail(`« ${it.label} » : entrez un montant entre ${fcfa(it.priceMin as number)} et ${fcfa(it.priceMax as number)}.`, g.id);
-        options.push({ groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(it.free === true ? { free: true } : {}), ...(k === "none" ? {} : { amount: a }) });
+        options.push({ groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(g.role ? { role: g.role } : {}), ...(it.free === true ? { free: true } : {}), ...(k === "none" ? {} : { amount: a }) });
       }
     }
     if (p.requireMandatoryExtra) {
@@ -112,9 +112,13 @@ export function ProductOrder({ p }: { p: Product }) {
     const summary = options.map((o) => (o.free ? `${o.label} (Gratuit)` : o.amount ? `${o.label} (${fcfa(o.amount)})` : o.label)).join(" · ");
     const common = { productId: p._id, name: p.name, baseUnit: range && !hasVariants && !availablePortionFormats.length ? dishUnit : undefined, image: media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options, variantLabel: summary || undefined };
     const formatsForCart = hasVariants ? selectedVariantFormats.map((fmt) => ({ id: fmt.id, name: `${fmt.variantLabel} — ${fmt.name}`, price: fmt.price })) : selectedPortionFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price }));
+    const variantPortionGroups = hasVariants ? selectedVariants.map((variant) => {
+      const chosenFormats = (variant.portionFormats || []).filter((fmt) => (selectedVariantFormatsState[variant.id] || []).includes(fmt.id));
+      return { variantId: variant.id, variantLabel: variant.label, basePrice: chosenFormats.length ? 0 : amountOf(variant, sel[vg!.id][variant.id]), formats: chosenFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price })) };
+    }) : undefined;
     const added = formatsForCart.length
-      ? add({ ...common, price: unit, portionFormats: formatsForCart, portionExtraPrice: extras }, qty)
-      : add({ ...common, price: unit }, qty);
+      ? add({ ...common, price: unit, portionFormats: formatsForCart, variantPortionGroups, portionExtraPrice: extras }, qty)
+      : add({ ...common, price: unit, variantPortionGroups, portionExtraPrice: extras }, qty);
     if (added) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}

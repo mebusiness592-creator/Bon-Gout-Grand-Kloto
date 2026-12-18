@@ -50,3 +50,28 @@ Fichiers modifiés pour cette évolution :
 - `src/app/api/orders/route.ts`
 
 Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux fichiers. Le build complet n'a pas été exécuté, car les dépendances du projet ne sont pas installées dans cet environnement.
+
+## Retouches complémentaires après examen de la capture du panier
+
+1. **Regroupement par variante dans le panier** : ajout d'une structure `variantPortionGroups` qui conserve chaque variante avec ses propres formats et prix. Les variantes sans format restent visibles dans le même regroupement avec leur prix.
+2. **Récapitulatif avant validation** : le formulaire de commande reprend les variantes et leurs formats de façon groupée, au lieu d'une liste de formats séparée du résumé des variantes.
+3. **Détails administratifs** : l'API enregistre désormais `variantDetails` pour chaque variante sélectionnée, avec son identifiant, son libellé, son prix de base éventuel et ses formats associés. Le composant `OrderBlocks` affiche ces informations dans des blocs distincts.
+4. **Confirmation client** : la page de confirmation de commande présente également les variantes et formats par groupe.
+5. **Disponibilité à la création** : correction du défaut constaté dans le ZIP fourni. Un nouveau plat est maintenant indisponible par défaut (`available: false`). Le libellé du bouton reste une action : « Désactiver » signifie que le plat est actuellement actif et visible ; « Activer » signifie qu'il est actuellement indisponible.
+
+### Fichiers modifiés pour ces retouches
+- `src/components/CartProvider.tsx`
+- `src/components/ProductOrder.tsx`
+- `src/components/CartView.tsx`
+- `src/components/CheckoutForm.tsx`
+- `src/components/OrderBlocks.tsx`
+- `src/app/api/orders/route.ts`
+- `src/app/(site)/commande/[id]/page.tsx`
+- `src/lib/types.ts`
+- `src/components/DishManager.tsx`
+- `src/lib/resources.ts`
+
+### Vérifications complémentaires
+- Transpilation syntaxique des 114 fichiers TypeScript/TSX : réussie, aucune erreur de syntaxe détectée.
+- Vérification TypeScript complète et build Next.js : non exécutables dans cet environnement, car les dépendances du projet ne sont pas installées. L'installation des dépendances a expiré avant de se terminer.
+- Tests réels avec MongoDB, navigateur, commandes et paiement : à effectuer dans l'environnement configuré du restaurant.

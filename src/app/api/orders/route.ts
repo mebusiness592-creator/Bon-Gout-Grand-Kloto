@@ -123,6 +123,11 @@ export async function POST(req: NextRequest) {
         ? selectedVariantSources.flatMap((variant) => (variant.portionFormats || []).map((format) => ({ ...format, name: `${variant.label} — ${format.name}` })))
         : (Array.isArray(p.portionFormats) ? p.portionFormats : []);
       const portionFormats = requestedFormatIds.map((id) => availableFormats.find((f) => f.id === id)).filter(Boolean) as { id: string; name: string; price: number }[];
+      const variantDetails = selectedVariantSources.map((variant) => {
+        const formats = (variant.portionFormats || []).filter((format) => requestedFormatIds.includes(format.id));
+        const option = chosen.find((entry) => entry.role === "variant" && entry.itemId === variant.id);
+        return { variantId: variant.id, variantLabel: variant.label, basePrice: formats.length ? 0 : (option?.amount || 0), portionFormats: formats };
+      });
       if (portionFormats.length !== requestedFormatIds.length) return json({ error: `Un format de portion choisi pour « ${p.name} » n'est plus disponible.` }, 400);
       if (new Set(requestedFormatIds).size !== requestedFormatIds.length) return json({ error: `Un format de portion est présent plusieurs fois pour « ${p.name} ».` }, 400);
       if (variantsRequiringFormats.some((variant) => !portionFormats.some((format) => variant.portionFormats?.some((available) => available.id === format.id)))) {
@@ -143,7 +148,7 @@ export async function POST(req: NextRequest) {
       const portionExtraTotal = extras * Math.max(1, portionFormats.length);
       items.push({
         productId: l.productId, options: orderOptions, variantLabel: summary || null, name: p.name, section: p.section,
-        quantity: l.quantity, dishAmount: unit, ...(portionFormats.length ? { portionFormats } : {}), unitPrice: unit + portionExtraTotal, image: p.images?.[0] || p.imageUrl || null,
+        quantity: l.quantity, dishAmount: unit, ...(portionFormats.length ? { portionFormats } : {}), ...(variantDetails.length ? { variantDetails } : {}), unitPrice: unit + portionExtraTotal, image: p.images?.[0] || p.imageUrl || null,
       });
       qtyByProduct.set(l.productId, (qtyByProduct.get(l.productId) || 0) + l.quantity);
     }
