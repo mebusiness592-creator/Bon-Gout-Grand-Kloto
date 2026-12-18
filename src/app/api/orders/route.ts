@@ -94,7 +94,9 @@ export async function POST(req: NextRequest) {
           if (o.amount === undefined || o.amount < (it.priceMin as number) || o.amount > (it.priceMax as number)) return json({ error: `Montant invalide pour « ${it.label} » (entre ${it.priceMin} et ${it.priceMax} FCFA).` }, 400);
           amount = o.amount;
         }
-        if (g.role === "variant" && amount !== undefined) variantAmount = (variantAmount || 0) + amount; else extras += amount ?? 0;
+        if (g.role === "variant" && amount !== undefined) {
+          if (!it.portionFormats?.length) variantAmount = (variantAmount || 0) + amount;
+        } else extras += amount ?? 0;
         chosen.push({
           groupId: g.id, groupLabel: g.label, itemId: it.id, label: it.label, ...(g.role ? { role: g.role } : {}),
           ...(it.free === true || (g.role === "sauce" && amount === undefined) ? { free: true } : {}), description: it.description || null, image: it.image || null,
@@ -113,22 +115,25 @@ export async function POST(req: NextRequest) {
         }
       }
       const selectedVariants = chosen.filter((c) => c.role === "variant");
-      const selectedVariant = selectedVariants.length === 1 ? selectedVariants[0] : undefined;
-      const variantSource = selectedVariant ? groups.find((g) => g.role === "variant")?.items.find((it) => it.id === selectedVariant.itemId) : undefined;
-      if (selectedVariants.length > 1 && selectedVariants.some((selected) => groups.find((g) => g.role === "variant")?.items.find((it) => it.id === selected.itemId)?.portionFormats?.length)) {
-        return json({ error: "Les variantes avec formats de portions doivent être commandées séparément." }, 400);
-      }
-      const availableFormats = selectedVariants.length > 1 ? [] : variantSource?.portionFormats?.length ? variantSource.portionFormats : (!selectedVariant ? (Array.isArray(p.portionFormats) ? p.portionFormats : []) : []);
+      const variantGroup = groups.find((g) => g.role === "variant");
+      const selectedVariantSources = selectedVariants.map((selected) => variantGroup?.items.find((it) => it.id === selected.itemId)).filter(Boolean) as { id: string; label: string; portionFormats?: { id: string; name: string; price: number }[] }[];
+      const variantsRequiringFormats = selectedVariantSources.filter((variant) => Boolean(variant.portionFormats?.length));
       const requestedFormatIds = l.portionFormatIds || (l.portionFormatId ? [l.portionFormatId] : []);
-      const portionFormats = requestedFormatIds.map((id) => availableFormats.find((f: { id: string }) => f.id === id)).filter(Boolean) as { id: string; name: string; price: number }[];
+      const availableFormats = selectedVariants.length
+        ? selectedVariantSources.flatMap((variant) => (variant.portionFormats || []).map((format) => ({ ...format, name: `${variant.label} — ${format.name}` })))
+        : (Array.isArray(p.portionFormats) ? p.portionFormats : []);
+      const portionFormats = requestedFormatIds.map((id) => availableFormats.find((f) => f.id === id)).filter(Boolean) as { id: string; name: string; price: number }[];
       if (portionFormats.length !== requestedFormatIds.length) return json({ error: `Un format de portion choisi pour « ${p.name} » n'est plus disponible.` }, 400);
       if (new Set(requestedFormatIds).size !== requestedFormatIds.length) return json({ error: `Un format de portion est présent plusieurs fois pour « ${p.name} ».` }, 400);
+      if (variantsRequiringFormats.some((variant) => !portionFormats.some((format) => variant.portionFormats?.some((available) => available.id === format.id)))) {
+        return json({ error: `Choisissez au moins un format pour chaque variante sélectionnée de « ${p.name} ».` }, 400);
+      }
       if (availableFormats.length && !portionFormats.length) return json({ error: `Choisissez au moins un format de portion pour « ${p.name} ».` }, 400);
       const summary = chosen.map((c) => (c.amount ? `${c.label} (${c.amount} FCFA)` : c.label)).join(" · ");
       const min = Number(p.price);
       const max = typeof p.priceMax === "number" ? p.priceMax : null;
       let unit: number;
-      if (portionFormats.length) unit = portionFormats.reduce((total, f) => total + f.price, 0);
+      if (portionFormats.length) unit = portionFormats.reduce((total, f) => total + f.price, 0) + (variantAmount || 0);
       else if (variantAmount !== undefined) unit = variantAmount;
       else if (max && max > min) {
         if (l.unitPrice === undefined || l.unitPrice < min || l.unitPrice > max) return json({ error: `Montant invalide pour « ${p.name} » (entre ${min} et ${max} FCFA).` }, 400);

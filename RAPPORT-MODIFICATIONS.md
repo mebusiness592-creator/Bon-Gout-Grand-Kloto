@@ -37,3 +37,16 @@ Le travail a été effectué directement sur le dernier ZIP complet fourni préc
 - L’image principale est obligatoire dans le formulaire et l’API refuse également la création d’un plat sans image principale.
 - La bannière d’accueil récupère maintenant tous les médias affectés à l’emplacement « accueil-restaurant », sans limite artificielle de 10 images.
 - Aucun menu, bouton de menu ou élément de navigation n’a été supprimé ou modifié.
+
+## Modification complémentaire — plusieurs formats par variante
+
+1. Le client peut maintenant cocher plusieurs formats pour une même variante.
+2. Chaque variante sélectionnée qui possède des formats doit avoir au moins un format choisi.
+3. Le total additionne tous les formats choisis, les variantes sans formats et les accompagnements selon le nombre de formats sélectionnés.
+4. La validation serveur accepte plusieurs variantes avec formats, vérifie chaque format auprès des données du produit et recalcule le prix sans faire confiance au navigateur.
+
+Fichiers modifiés pour cette évolution :
+- `src/components/ProductOrder.tsx`
+- `src/app/api/orders/route.ts`
+
+Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux fichiers. Le build complet n'a pas été exécuté, car les dépendances du projet ne sont pas installées dans cet environnement.

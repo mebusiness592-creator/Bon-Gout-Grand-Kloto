@@ -24,7 +24,7 @@ export function ProductOrder({ p }: { p: Product }) {
   const [amount, setAmount] = useState(String(p.price));
   const [qty, setQty] = useState(1);
   const [selectedPortionFormatIds, setSelectedPortionFormatIds] = useState<string[]>([]);
-  const [selectedVariantFormatsState, setSelectedVariantFormats] = useState<Record<string, string>>({});
+  const [selectedVariantFormatsState, setSelectedVariantFormats] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
@@ -34,14 +34,14 @@ export function ProductOrder({ p }: { p: Product }) {
   const amountOf = (it: OptionItem, text: string) => { const k = itemKind(it); return k === "none" ? 0 : k === "fixed" ? (it.priceMin as number) : Number(text); };
   // Avec plusieurs variantes, le prix de chaque variante sélectionnée s'additionne.
   const selectedVariants = vg ? vg.items.filter((it) => sel[vg.id]?.[it.id] !== undefined) : [];
-  const vPriced = selectedVariants.length > 0 && selectedVariants.every((it) => itemKind(it) !== "none");
+  const vPriced = selectedVariants.length > 0 && selectedVariants.every((it) => Boolean(it.portionFormats?.length) || itemKind(it) !== "none");
   const extras = groups.reduce((s, g) => (g.role === "variant" ? s : s + g.items.reduce((t, it) => { const t0 = sel[g.id]?.[it.id]; return t0 === undefined ? t : t + (amountOf(it, t0) || 0); }, 0)), 0);
-  const selectedVariantFormats = selectedVariants.flatMap((it) => {
-    const fmt = it.portionFormats?.find((f) => f.id === selectedVariantFormatsState[it.id]);
-    return fmt ? [{ ...fmt, variantId: it.id, variantLabel: it.label }] : [];
-  });
+  const selectedVariantFormats = selectedVariants.flatMap((it) =>
+    (it.portionFormats || []).filter((fmt) => (selectedVariantFormatsState[it.id] || []).includes(fmt.id))
+      .map((fmt) => ({ ...fmt, variantId: it.id, variantLabel: it.label }))
+  );
   const variantsNeedFormat = selectedVariants.filter((it) => Boolean(it.portionFormats?.length));
-  const missingVariantFormats = variantsNeedFormat.some((it) => !selectedVariantFormatsState[it.id]);
+  const missingVariantFormats = variantsNeedFormat.some((it) => !(selectedVariantFormatsState[it.id]?.length));
   const variantPrice = selectedVariants.reduce((total, it) => {
     if (it.portionFormats?.length) return total;
     return total + amountOf(it, sel[vg!.id][it.id]);
@@ -52,14 +52,14 @@ export function ProductOrder({ p }: { p: Product }) {
   const availablePortionFormats = !hasVariants ? p.portionFormats || [] : [];
   const selectedPortionFormats = availablePortionFormats.filter((f) => selectedPortionFormatIds.includes(f.id));
   const portionBase = availablePortionFormats.length ? selectedPortionFormats.reduce((sum, f) => sum + f.price, 0) : dishUnit;
-  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + (availablePortionFormats.length ? extras * selectedPortionFormats.length : hasVariants && variantsNeedFormat.length ? extras * variantsNeedFormat.length : extras);
+  const unit = orderMode === "ready" && selectedPreset ? selectedPreset.price : (Number.isFinite(portionBase) ? portionBase : 0) + (availablePortionFormats.length ? extras * selectedPortionFormats.length : hasVariants && selectedVariantFormats.length ? extras * selectedVariantFormats.length : extras);
   const formatSelectionIncomplete = hasVariants && missingVariantFormats;
   const totalReady = !formatSelectionIncomplete && (!availablePortionFormats.length || selectedPortionFormats.length > 0);
 
   function toggle(g: OptionGroup, it: OptionItem) {
     if (g.role === "variant") {
       setSelectedPortionFormatIds([]);
-      setSelectedVariantFormats((prev) => { if (!g.multiple) return {}; const next = { ...prev }; delete next[it.id]; return next; });
+      setSelectedVariantFormats((prev) => { const next = { ...prev }; delete next[it.id]; return next; });
     }
     setSel((prev) => {
       const cur = { ...(prev[g.id] || {}) };
@@ -89,7 +89,7 @@ export function ProductOrder({ p }: { p: Product }) {
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
     if (missingVariantFormats) {
-      const missing = variantsNeedFormat.find((it) => !selectedVariantFormatsState[it.id]);
+      const missing = variantsNeedFormat.find((it) => !(selectedVariantFormatsState[it.id]?.length));
       return fail(`Veuillez choisir un format pour la variante « ${missing?.label || "sélectionnée"} ».`, vg?.id);
     }
     if (availablePortionFormats.length && !selectedPortionFormats.length) return fail("Veuillez choisir au moins un format de portion.");
@@ -214,10 +214,13 @@ export function ProductOrder({ p }: { p: Product }) {
                       {g.role === "variant" && it.description && (() => { const key = `${g.id}:${it.id}`; const expanded = Boolean(expandedVariants[key]); return <div className="acc-description"><p className={expanded ? "" : "clamped"}>{it.description}</p>{it.description.length > 55 && <button type="button" onClick={() => setExpandedVariants((prev) => ({ ...prev, [key]: !prev[key] }))}>{expanded ? "Voir moins" : "Voir plus"}</button>}</div>; })()}
                       {g.role === "variant" && on && Boolean(it.portionFormats?.length) && <div id={`formats-${it.id}`} className="pd-portions-panel" style={{ margin: ".15rem .65rem .65rem 3.2rem", border: "1px solid var(--line)", borderRadius: 10, background: "#fffdf9" }}>
                         <strong style={{ fontSize: ".82rem" }}>Choisissez le format de {it.label}</strong>
-                        <div className="pd-formats" role="radiogroup" aria-label={`Formats de ${it.label}`}>
+                        <div className="pd-formats" role="group" aria-label={`Formats de ${it.label}`}>
                           {it.portionFormats!.map((fmt) => {
-                            const selected = selectedVariantFormatsState[it.id] === fmt.id;
-                            return <button key={fmt.id} type="button" role="radio" aria-checked={selected} className={`pd-format ${selected ? "on" : ""}`} onClick={() => setSelectedVariantFormats((prev) => ({ ...prev, [it.id]: fmt.id }))}>
+                            const selected = (selectedVariantFormatsState[it.id] || []).includes(fmt.id);
+                            return <button key={fmt.id} type="button" aria-pressed={selected} className={`pd-format ${selected ? "on" : ""}`} onClick={() => setSelectedVariantFormats((prev) => {
+                              const current = prev[it.id] || [];
+                              return { ...prev, [it.id]: selected ? current.filter((id) => id !== fmt.id) : [...current, fmt.id] };
+                            })}>
                               <span className="pd-format-check">{selected ? "✓" : "○"}</span>
                               <span className="pd-format-info"><strong>{fmt.name}</strong><small>{fcfa(fmt.price)}</small></span>
                               <span className="pd-format-state">{selected ? "Choisi" : "Choisir"}</span>
