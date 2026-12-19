@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 
 type Draft = { form: Record<string, unknown>; missing: string[]; name: string; categories?: string[] };
 type Analysis = { dishes: Draft[]; questions: string[]; missingFields: string[] };
+type ChatMessage = { role: "user" | "assistant"; content: string };
 type Status = { keyConfigured: boolean; detectionError: string; models: { name: string; status: string; until: string | null; reason: string }[]; lastUsedModel: string; callsToday: number; adminCallsToday: number; clientCallsToday: number };
 
 export function AssistantDishCreator({ initialStatus }: { initialStatus: Status }) {
@@ -16,6 +17,10 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState("");
 
   async function refreshStatus() {
     const r = await fetch("/api/admin/ai/status", { cache: "no-store" });
@@ -51,9 +56,28 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     else { setStatus(d.status); setMessage("Connexion Gemini réussie."); }
   }
 
+  async function sendChat(e: React.FormEvent) {
+    e.preventDefault();
+    const content = chatInput.trim();
+    if (!content || chatBusy) return;
+    const next = [...chatMessages, { role: "user" as const, content }];
+    setChatMessages(next); setChatInput(""); setChatBusy(true); setChatError("");
+    try {
+      const r = await fetch("/api/admin/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setChatError(d.error || "Gemini n'a pas pu répondre."); return; }
+      setChatMessages((current) => [...current, { role: "assistant", content: String(d.reply || "Je n'ai pas reçu de réponse exploitable.") }]);
+      await refreshStatus();
+    } catch {
+      setChatError("Connexion impossible avec le serveur. Vérifiez votre connexion et réessayez.");
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
   return <div style={{ display: "grid", gap: "1rem", maxWidth: 900 }}>
     <section className="panel">
-      <h1 style={{ fontSize: "1.7rem", marginTop: 0 }}>Assistant IA — création de plats</h1>
+      <h1 style={{ fontSize: "1.7rem", marginTop: 0 }}>Assistant IA — conversation et création de plats</h1>
       <p className="muted">Décrivez un ou plusieurs plats en texte libre. L'assistant répartit les informations dans les champs du formulaire actuel. Il ne crée aucun prix, aucune option et aucune spécialité de sa propre initiative.</p>
       <div className="total"><span>Clé API Gemini</span><strong className={status.keyConfigured ? "st green" : "st amber"}>{status.keyConfigured ? "Configurée" : "Absente"}</strong></div>
       <div className="total"><span>Modèles détectés</span><strong>{status.models.length}</strong></div>
@@ -65,11 +89,32 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     </section>
 
     <section className="panel">
+      <h2 style={{ marginTop: 0 }}>Discuter avec Gemini</h2>
+      <p className="muted">Posez vos questions et poursuivez la discussion naturellement. Vous pouvez envoyer des messages longs ; la conversation reste visible pendant votre session sur cette page.</p>
+      <div aria-live="polite" style={{ display: "grid", gap: ".65rem", maxHeight: 420, overflowY: "auto", padding: ".2rem 0" }}>
+        {chatMessages.length === 0 && <p className="muted" style={{ margin: 0 }}>Exemple : « Aide-moi à organiser les commandes et à améliorer le fonctionnement du restaurant. »</p>}
+        {chatMessages.map((m, i) => <div key={i} style={{ justifySelf: m.role === "user" ? "end" : "stretch", maxWidth: "95%", background: m.role === "user" ? "var(--sand)" : "var(--surface, #fff)", border: "1px solid var(--line)", borderRadius: 12, padding: ".7rem .85rem", whiteSpace: "pre-wrap" }}>
+          <strong style={{ display: "block", fontSize: ".76rem", marginBottom: ".25rem" }}>{m.role === "user" ? "Vous" : "Gemini"}</strong>{m.content}
+        </div>)}
+        {chatBusy && <p className="muted">Gemini réfléchit…</p>}
+      </div>
+      {chatError && <div className="err" role="alert">{chatError}</div>}
+      <form onSubmit={sendChat} style={{ display: "grid", gap: ".55rem", marginTop: ".7rem" }}>
+        <label htmlFor="gemini-chat-input">Votre message</label>
+        <textarea id="gemini-chat-input" rows={3} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Écrivez librement à Gemini…" />
+        <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+          <button className="btn btn-primary" disabled={chatBusy || !chatInput.trim()}>{chatBusy ? "Envoi…" : "Envoyer le message"}</button>
+          {chatMessages.length > 0 && <button type="button" className="btn btn-light" disabled={chatBusy} onClick={() => { setChatMessages([]); setChatError(""); }}>Nouvelle conversation</button>}
+        </div>
+      </form>
+    </section>
+
+    <section className="panel">
       <h2 style={{ marginTop: 0 }}>Décrire les plats</h2>
       {error && <div className="err" role="alert">{error}</div>}{message && <div className="okmsg">{message}</div>}
       <label htmlFor="ai-dish-text">Texte du menu ou description des plats</label>
-      <textarea id="ai-dish-text" rows={9} maxLength={6000} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Ex. : Fufu igname et manioc, prix de 1 000 à 3 000 FCFA. Sauces arachide et tomate gratuites. Poulet en supplément de 500 à 1 500 FCFA…" />
-      <small className="muted">6 000 caractères maximum. Vous pouvez décrire plusieurs plats dans le même texte.</small>
+      <textarea id="ai-dish-text" rows={9} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Ex. : Fufu igname et manioc, prix de 1 000 à 3 000 FCFA. Sauces arachide et tomate gratuites. Poulet en supplément de 500 à 1 500 FCFA…" />
+      <small className="muted">Vous pouvez décrire plusieurs plats dans un même message. Les informations manquantes seront signalées, sans inventer de prix ni d’options.</small>
       {result?.questions?.length ? <div style={{ marginTop: "1rem", padding: ".8rem", border: "1px solid var(--line)", borderRadius: 12 }}>
         <strong>Quelques précisions nécessaires</strong>
         <ol>{result.questions.map((q, i) => <li key={i}>{q}</li>)}</ol>

@@ -3,6 +3,7 @@ import { getDb } from "./db";
 export type AiSettings = { enabled: boolean; adminEnabled: boolean; customerEnabled: boolean; preferredModel: string; adminDailyLimit: number; customerDailyLimit: number; globalDailyLimit: number };
 export type Settings = {
   ai: AiSettings;
+  classicOrderEnabled: boolean;
   name: string; tagline: string; phone: string; whatsapp: string; whatsappLink: string; email: string; address: string; hours: string;
   deliveryFee: number; freeDeliveryFrom: number; deliveryNote: string;
   allowCod: boolean; allowUssd: boolean; paymentInstructions: string;
@@ -10,6 +11,7 @@ export type Settings = {
 };
 export const defaultSettings: Settings = {
   ai: { enabled: false, adminEnabled: false, customerEnabled: false, preferredModel: "", adminDailyLimit: 100, customerDailyLimit: 15, globalDailyLimit: 300 },
+  classicOrderEnabled: false,
   name: "BON GOÛT DU GRAND KLOTO", tagline: "Cuisine africaine & européenne, fast-food et produits locaux",
   phone: "", whatsapp: "", whatsappLink: "", email: "", address: "Grand Kloto, Togo", hours: "",
   deliveryFee: 0, freeDeliveryFrom: 0, deliveryNote: "Livraison selon les conditions disponibles dans votre zone.",

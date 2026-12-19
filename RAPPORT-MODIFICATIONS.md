@@ -81,7 +81,7 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 ### Fonctions ajoutées
 - Module serveur central `src/lib/ai/gemini.ts` : découverte automatique des modèles `generateContent`, tri des modèles texte, modèle préféré facultatif, cache de la liste, bascule jusqu'à trois tentatives, pause des modèles en erreur et état de santé conservé dans MongoDB.
 - Paramètres IA : interrupteur général, activation séparée de l'IA d'administration et de l'IA client, modèle préféré facultatif et quotas quotidiens configurables. Tous les interrupteurs sont désactivés par défaut.
-- Administration > Assistant IA : analyse d'un texte libre de 6 000 caractères maximum, extraction de plusieurs plats selon les champs visibles du formulaire, récapitulatif, questions limitées, signalement des informations manquantes et création de brouillons. Les images et vidéos restent ajoutées manuellement.
+- Administration > Assistant IA : analyse d'un texte libre sans limite applicative fixe de 6 000 caractères, extraction de plusieurs plats selon les champs visibles du formulaire, récapitulatif, questions limitées, signalement des informations manquantes et création de brouillons. Les images et vidéos restent ajoutées manuellement.
 - Fiche client du plat : aide facultative en langage naturel qui préremplit les choix existants. Le client vérifie et ajoute lui-même au panier. Les prix, options et montants sont revérifiés par le serveur de commande.
 - Mode client « Je suis guidé » : étapes avec retour, progression, choix et récapitulatif ; il fonctionne sans Gemini.
 - Les brouillons restent exclus du catalogue public et des commandes. La publication passe toujours par la validation existante du formulaire et du serveur.
@@ -101,3 +101,12 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 ### Vérification
 - Transpilation/syntaxe des 120 fichiers TypeScript/TSX du projet vérifiée.
 - Le build de production n'a pas pu être exécuté dans l'environnement de travail : l'installation des dépendances a expiré. Il devra être vérifié après installation des dépendances (`npm install`, puis `npm run build`).
+
+
+## Améliorations complémentaires
+- Ajout d'une conversation textuelle suivie avec Gemini dans Administration > Assistant IA.
+- Suppression de la limite de 6 000 caractères du champ de description de plats.
+- Ajout du réglage « Afficher le mode classique » ; désactivé par défaut. Le guide étape par étape reste facultatif et ses étapes sont construites à partir des groupes et formats réellement présents sur chaque plat.
+- Affichage des variantes sans format sans libellé « Sans format » ni répétition du prix comme s'il s'agissait d'un format, tout en conservant le prix total calculé.
+- Reconnaissance des variables `TMONEY_USSD_TEMPLATE` et `FLOOZ_USSD_TEMPLATE` ainsi que des anciens noms. Affichage de leur état dans Paramètres.
+- Après la validation de commande en USSD, tentative d'ouverture automatique du composeur téléphonique ; le bouton manuel reste disponible en cas de blocage du navigateur.

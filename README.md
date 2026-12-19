@@ -15,7 +15,7 @@ Node.js 20 ou supérieur.
 1. **MongoDB Atlas** : créer un cluster, un utilisateur de base, autoriser l'accès réseau (0.0.0.0/0 pour Vercel), copier l'URI dans `MONGODB_URI`. Les collections sont créées automatiquement : `users, products, categories, orders, notifications, media, settings`.
 2. **AUTH_SECRET** : chaîne aléatoire d'au moins 32 caractères.
 3. **Cloudinary** : renseigner les 3 variables. Les fichiers partent directement du navigateur vers Cloudinary avec une signature générée par le serveur (la clé secrète ne quitte jamais le serveur).
-4. **USSD** : renseigner `USSD_TMoney_TEMPLATE` et `USSD_Flooz_TEMPLATE` avec les codes validés par les opérateurs. Aucun code n'est inventé dans le projet.
+4. **USSD** : renseigner `TMONEY_USSD_TEMPLATE` et `FLOOZ_USSD_TEMPLATE`. Les anciens noms `USSD_TMoney_TEMPLATE` et `USSD_Flooz_TEMPLATE` restent acceptés.
 
 ## Créer le compte administrateur
 1. Sur le site, créer un compte via **/inscription** (tout nouveau compte est « client »).
@@ -92,7 +92,7 @@ Admin > Galerie : on peut mélanger photos et vidéos dans les bannières. Les i
 Admin > Guide de commande : titre, introduction, vidéo et étapes. Sur l'accueil, le bouton « Comment commander ? » ouvre le guide en fenêtre agrandie.
 
 ## Paiement
-À la commande : deux boutons (« Mobile money (USSD) » ou « Paiement à la livraison »). Pour le mobile money : choix de l'opérateur (TMoney / Flooz), puis sur la page de la commande le bouton **« Ouvrir le composeur avec le code »** (code prérempli avec le montant total calculé), puis **« Confirmer que j'ai payé »** (la commande passe « en attente de vérification », l'admin confirme). Nécessite `USSD_TMoney_TEMPLATE` / `USSD_Flooz_TEMPLATE`.
+À la commande : deux boutons (« Mobile money (USSD) » ou « Paiement à la livraison »). Pour le mobile money : choix de l'opérateur (TMoney / Flooz), après validation de la commande, le site tente d'ouvrir automatiquement le composeur avec le code prérempli et le montant total calculé par le serveur. Un bouton manuel reste disponible si le navigateur bloque l'ouverture. Le client valide sur son téléphone, revient sur le site et clique **« Confirmer que j'ai payé »**. La commande passe « en attente de vérification » jusqu'au contrôle de l'administrateur. Nécessite `TMONEY_USSD_TEMPLATE` / `FLOOZ_USSD_TEMPLATE`.
 
 ## Notifications automatiques quotidiennes
 - Tous les jours : **7 h, 12 h et 18 h** (heure du Togo = UTC), avec un message d'accroche et la **photo d'un plat** adapté au moment (petit-déjeuner / déjeuner / dîner). Les horaires et les textes se modifient dans `src/lib/daily.ts`.
@@ -107,7 +107,7 @@ Admin > Guide de commande : titre, introduction, vidéo et étapes. Sur l'accuei
 - L'assistant utilise l'API REST Gemini uniquement côté serveur. Ajouter `GEMINI_API_KEY` dans `.env.local` en développement et dans les variables d'environnement Vercel en production. Ne jamais utiliser de variable `NEXT_PUBLIC_` pour cette clé et ne jamais la committer.
 - `GEMINI_MODELS` est facultatif : liste de noms de modèles séparés par des virgules, dans l'ordre de préférence. Si la variable est vide, le serveur découvre automatiquement les modèles texte compatibles avec `generateContent`.
 - Dans Administration > Paramètres, activer l'interrupteur général puis séparément l'IA d'administration et/ou l'IA des clients. Tous sont désactivés par défaut.
-- Administration > Assistant IA permet de coller une description de menu, de vérifier les plats détectés et les informations manquantes, puis de créer des brouillons à compléter (images et vidéos ajoutées manuellement).
+- Administration > Assistant IA permet de discuter librement avec Gemini et de coller une description de menu pour vérifier les plats détectés et les informations manquantes, puis créer des brouillons à compléter (images et vidéos ajoutées manuellement). Le champ de description n'impose plus la limite précédente de 6 000 caractères.
 - Sur les fiches des plats du restaurant, si l'IA client est activée, le client peut écrire une demande en langage naturel pour préremplir les choix. Il doit vérifier et confirmer lui-même ; la route de commande existante recalcule toujours les prix. Le mode « Je suis guidé » fonctionne sans Gemini.
 - Les quotas par défaut sont de 100 appels admin/jour, 15 appels/client/jour et 300 appels globaux/jour. Ils sont modifiables dans les paramètres. Les erreurs et quotas Gemini ne bloquent pas les parcours classiques.
 - Après configuration : `npm run check:env`, puis tester « Tester la connexion » dans Administration > Assistant IA.

@@ -24,8 +24,9 @@ has("CRON_SECRET") ? ok("CRON_SECRET") : wa("CRON_SECRET non défini : la tâche
 
 console.log("\n== Paiement mobile USSD ==");
 for (const op of ["TMoney", "Flooz"]) {
-  const k = `USSD_${op}_TEMPLATE`;
-  if (!has(k)) { wa(`${k} non défini : ${op} affichera « code non configuré »`); continue; }
+  const keys = op === "TMoney" ? ["TMONEY_USSD_TEMPLATE", "USSD_TMoney_TEMPLATE", "USSD_TMONEY_TEMPLATE"] : ["FLOOZ_USSD_TEMPLATE", "USSD_Flooz_TEMPLATE", "USSD_FLOOZ_TEMPLATE"];
+  const k = keys.find(has);
+  if (!k) { wa(`${keys[0]} non défini : ${op} affichera « code non configuré »`); continue; }
   const t = env[k].trim();
   if (!/^\*[0-9*{}a-z]+#$/.test(t)) { ko(`${k} : doit commencer par * et finir par # (chiffres, *, {amount}, {phone})`); continue; }
   if (/\{reference\}/.test(t)) { ko(`${k} : {reference} n'est pas utilisable (un code USSD ne peut contenir que des chiffres)`); continue; }

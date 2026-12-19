@@ -1,12 +1,20 @@
-/**
- * Construit le code USSD à partir du modèle des variables d'environnement (jamais dans le code).
- * Variables de modèle : {amount} (montant entier en FCFA) et {phone} (numéro du client, chiffres uniquement).
- * Un code USSD ne contient que des chiffres, * et # : on refuse tout résultat qui sortirait de ce format.
- */
+/** Modèles USSD configurés dans Vercel. Les deux conventions de noms sont acceptées
+ * pour rester compatibles avec les variables déjà créées et celles proposées récemment. */
+export function getUssdTemplate(operator: string | undefined): string | null {
+  if (operator === "TMoney") return process.env.TMONEY_USSD_TEMPLATE || process.env.USSD_TMoney_TEMPLATE || process.env.USSD_TMONEY_TEMPLATE || null;
+  if (operator === "Flooz") return process.env.FLOOZ_USSD_TEMPLATE || process.env.USSD_Flooz_TEMPLATE || process.env.USSD_FLOOZ_TEMPLATE || null;
+  return null;
+}
+
+export function hasUssdTemplate(operator: string | undefined): boolean {
+  return Boolean(getUssdTemplate(operator));
+}
+
+/** Construit le code USSD à partir du modèle serveur. Variables disponibles :
+ * {amount} = montant entier FCFA ; {phone} = téléphone du client (chiffres uniquement). */
 export function buildUssd(operator: string | undefined, amount: number, _reference: string, phone: string): string | null {
   void _reference;
-  if (!operator) return null;
-  const tpl = process.env[`USSD_${operator}_TEMPLATE`];
+  const tpl = getUssdTemplate(operator);
   if (!tpl) return null;
   const code = tpl.trim().split("{amount}").join(String(Math.round(amount))).split("{phone}").join(phone.replace(/\D/g, ""));
   return /^\*[0-9*]+#$/.test(code) ? code : null;

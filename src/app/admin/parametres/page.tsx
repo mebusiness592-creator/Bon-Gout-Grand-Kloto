@@ -3,6 +3,7 @@ import { getSettings } from "@/lib/settings";
 import { SettingsForm } from "@/components/SettingsForm";
 import { cloudinaryConfigured } from "@/lib/cloudinary";
 import { pushConfigured } from "@/lib/push";
+import { hasUssdTemplate } from "@/lib/ussd";
 export const metadata = { title: "Paramètres" };
 
 export default async function Page() {
@@ -10,8 +11,8 @@ export default async function Page() {
   const checks: [string, boolean][] = [
     ["Photos et vidéos (Cloudinary)", cloudinaryConfigured()],
     ["Notifications push (OneSignal)", pushConfigured() && Boolean(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID)],
-    ["Paiement TMoney (code USSD)", Boolean(process.env.USSD_TMoney_TEMPLATE)],
-    ["Paiement Flooz (code USSD)", Boolean(process.env.USSD_Flooz_TEMPLATE)],
+    ["Paiement TMoney (code USSD)", hasUssdTemplate("TMoney")],
+    ["Paiement Flooz (code USSD)", hasUssdTemplate("Flooz")],
     ["Clé API Gemini (assistant IA)", Boolean(process.env.GEMINI_API_KEY)],
   ];
   return (

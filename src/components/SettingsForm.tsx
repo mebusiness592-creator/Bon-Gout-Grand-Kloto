@@ -25,6 +25,9 @@ export function SettingsForm({ initial }: { initial: Settings }) {
       <h1 style={{ fontSize: "1.7rem" }}>Paramètres</h1>
       {msg && <div className="okmsg">{msg}</div>}{err && <div className="err">{err}</div>}
       <h3 style={{ marginTop: "1.4rem" }}>Informations et réseaux sociaux</h3><div className="row2">{text.map(([k, l]) => <div key={k}><label>{l}</label><input value={String(s[k])} onChange={(e) => setS({ ...s, [k]: e.target.value })} /></div>)}</div>
+      <h3 style={{ marginTop: "1.4rem" }}>Commande client</h3>
+      <div className="check"><input id="classic-order" type="checkbox" checked={s.classicOrderEnabled} onChange={(e) => setS({ ...s, classicOrderEnabled: e.target.checked })} /><label htmlFor="classic-order">Afficher le choix « Mode classique » aux clients (désactivé par défaut)</label></div>
+      <p className="muted" style={{ fontSize: ".82rem" }}>Si cette option est désactivée, le bouton « Mode classique » disparaît. Le guide étape par étape reste facultatif.</p>
       <h3 style={{ marginTop: "1.4rem" }}>Livraison</h3>
       <div className="row2"><div><label>Frais de livraison (FCFA)</label><input type="number" min={0} value={s.deliveryFee} onChange={(e) => setS({ ...s, deliveryFee: Number(e.target.value) })} /></div>
         <div><label>Livraison offerte dès (FCFA, 0 = jamais)</label><input type="number" min={0} value={s.freeDeliveryFrom} onChange={(e) => setS({ ...s, freeDeliveryFrom: Number(e.target.value) })} /></div></div>

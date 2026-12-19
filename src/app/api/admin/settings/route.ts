@@ -5,6 +5,7 @@ import { guard, json } from "@/lib/guard";
 
 const s = (n: number) => z.string().trim().max(n);
 const schema = z.object({
+  classicOrderEnabled: z.boolean(),
   name: s(100).min(2), tagline: s(200), phone: s(30), whatsapp: s(30), whatsappLink: z.union([z.literal(""), z.string().trim().url().max(600)]), email: z.union([z.literal(""), z.string().trim().email().max(120)]),
   address: s(300), hours: s(300), deliveryFee: z.number().int().min(0).max(1_000_000), freeDeliveryFrom: z.number().int().min(0).max(100_000_000),
   deliveryNote: s(300), allowCod: z.boolean(), allowUssd: z.boolean(), paymentInstructions: s(800),

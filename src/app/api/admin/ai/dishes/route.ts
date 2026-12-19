@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "analyze") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       const answers = typeof body.answers === "string" ? body.answers.trim() : "";
-      if (!text || text.length > 6000 || answers.length > 1500) return json({ error: "Décrivez les plats en 6 000 caractères maximum et les précisions en 1 500 caractères maximum." }, 400);
+      if (!text) return json({ error: "Décrivez au moins un plat." }, 400);
       const combined = `${text}\n${answers}`;
       if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(combined) || /(?:\+?\d[\d\s().-]{6,}\d)/.test(combined) || /\b(téléphone|telephone|numéro du client|adresse du client|nom du client|position gps|coordonnées client)\b/i.test(combined)) return json({ error: "Retirez les coordonnées ou informations personnelles du texte avant de l'envoyer à l'assistant." }, 400);
       await consumeAiQuota("admin", g.user.id, settings.ai);

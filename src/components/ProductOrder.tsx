@@ -9,7 +9,7 @@ import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricin
 
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
 
-export function ProductOrder({ p, aiEnabled = false }: { p: Product; aiEnabled?: boolean }) {
+export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false }: { p: Product; aiEnabled?: boolean; classicModeEnabled?: boolean }) {
   const { add } = useCart();
   const rank = (g: OptionGroup) => (g.role === "variant" ? 0 : g.role === "sauce" ? 1 : g.role === "extra" ? 2 : 3);
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
@@ -237,17 +237,19 @@ export function ProductOrder({ p, aiEnabled = false }: { p: Product; aiEnabled?:
           <p className="muted" style={{ margin: ".2rem 0 .5rem", fontSize: ".82rem" }}>Écrivez votre demande avec vos mots. L'assistant prépare les choix, puis vous les vérifiez avant de commander.</p>
           <textarea rows={2} maxLength={300} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Ex. : 2 portions de fufu manioc, sauce arachide et poulet à 1000 FCFA" />
           {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
-          <button type="button" className="btn btn-light" style={{ marginTop: ".45rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
+          <button type="button" className="btn btn-light" style={{ marginTop: ".3rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
         </section>}
-        {p.section === "restaurant" && !p.composedDishes?.length && <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
+        {p.section === "restaurant" && !p.composedDishes?.length && (classicModeEnabled ? <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>
           <button type="button" className={guidedMode ? "on" : ""} onClick={() => { setGuidedMode(true); setGuidedStep(0); }}>Je suis guidé</button>
-        </div>}
-        {guidedMode && !p.composedDishes?.length && <section className="pdg" style={{ padding: ".65rem .8rem" }}>
+        </div> : <button type="button" className="btn btn-sm btn-light" style={{ margin: ".2rem 0 .55rem", padding: ".4rem .7rem", fontSize: ".82rem" }} onClick={() => { setGuidedMode((v) => !v); setGuidedStep(0); }}>
+          {guidedMode ? "Masquer le guide étape par étape" : "Afficher le guide étape par étape (facultatif)"}
+        </button>)}
+        {guidedMode && !p.composedDishes?.length && <section className="pdg" style={{ padding: ".45rem .65rem", marginBottom: ".55rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: ".5rem", alignItems: "center" }}><strong>Étape {Math.min(guidedStep + 1, guidedSteps.length)} / {guidedSteps.length}</strong><span className="muted" style={{ fontSize: ".78rem" }}>{currentStep?.label}</span></div>
-          <p className="muted" style={{ margin: ".3rem 0 0", fontSize: ".8rem" }}>{guidedHint}</p>
+          <p className="muted" style={{ margin: ".18rem 0 0", fontSize: ".76rem" }}>{guidedHint}</p>
           <div style={{ height: 5, background: "var(--sand)", borderRadius: 99, overflow: "hidden", marginTop: ".45rem" }}><div style={{ height: "100%", width: `${((guidedStep + 1) / guidedSteps.length) * 100}%`, background: "var(--flame)" }} /></div>
-          <div style={{ display: "flex", gap: ".5rem", marginTop: ".65rem" }}><button type="button" className="btn btn-light btn-sm" disabled={guidedStep === 0} onClick={() => setGuidedStep((v) => Math.max(0, v - 1))}>Retour à l'étape précédente</button></div>
+          <div style={{ display: "flex", gap: ".5rem", marginTop: ".35rem" }}><button type="button" className="btn btn-light btn-sm" disabled={guidedStep === 0} onClick={() => setGuidedStep((v) => Math.max(0, v - 1))}>Retour à l'étape précédente</button></div>
         </section>}
         {p.composedDishes?.length ? <div className="pd-mode">
           <button type="button" className={orderMode === "ready" ? "on" : ""} onClick={() => setOrderMode("ready")}>Plats déjà composés</button>

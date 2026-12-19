@@ -73,7 +73,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
     if (r.status === 401) { router.replace(`/connexion?next=${encodeURIComponent("/commande")}`); return; }
     if (!r.ok) { setErr(d.error || "Commande impossible."); setBusy(false); return; }
     clear();
-    router.push(`/commande/${d.id}?t=${d.token}`);
+    router.push(`/commande/${d.id}?t=${d.token}${pay === "ussd" ? "&openUssd=1" : ""}`);
   }
   return (
     <form className="cols2" onSubmit={submit}>
@@ -106,7 +106,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
         <h3>Votre commande</h3>
         {lines.map((l) => <div className="total" key={l.lineId}>
           <span><strong>{l.name}</strong><small style={{ display: "block", color: "var(--muted)" }}>Quantité générale : {l.quantity}</small>
-            {l.variantPortionGroups?.length ? l.variantPortionGroups.map((v) => <small key={v.variantId} style={{ display: "block", color: "var(--muted)" }}><strong>{v.variantLabel}</strong>{v.formats.length ? ` : ${v.formats.map((f) => `${f.name} (${fcfa(f.price)})`).join(", ")}` : ` : sans format (${fcfa(v.basePrice)})`}</small>) : l.portionFormats?.length ? <small style={{ display: "block", color: "var(--muted)" }}>{l.portionFormats.map((f) => `${f.name} (${fcfa(f.price)})`).join(" · ")}</small> : l.portionFormatName ? <small style={{ display: "block", color: "var(--muted)" }}>Format : {l.portionFormatName}</small> : null}
+            {l.variantPortionGroups?.length ? l.variantPortionGroups.map((v) => <small key={v.variantId} style={{ display: "block", color: "var(--muted)" }}><strong>{v.variantLabel}</strong>{v.formats.length ? ` : ${v.formats.map((f) => `${f.name} (${fcfa(f.price)})`).join(", ")}` : ""}</small>) : l.portionFormats?.length ? <small style={{ display: "block", color: "var(--muted)" }}>{l.portionFormats.map((f) => `${f.name} (${fcfa(f.price)})`).join(" · ")}</small> : l.portionFormatName ? <small style={{ display: "block", color: "var(--muted)" }}>Format : {l.portionFormatName}</small> : null}
             {!l.variantPortionGroups?.length && l.variantLabel ? <small style={{ display: "block", color: "var(--muted)" }}>{l.variantLabel}</small> : null}
             {(l.options || []).filter((o) => o.role !== "variant").length > 0 && <small style={{ display: "block", color: "var(--muted)" }}>Autres choix : {(l.options || []).filter((o) => o.role !== "variant").map((o) => o.label).join(", ")}</small>}
             {l.composedDishComponents?.length ? <small style={{ display: "block", color: "var(--muted)" }}>{l.composedDishComponents.join(" · ")}</small> : null}

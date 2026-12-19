@@ -12,8 +12,8 @@ import { UssdPay } from "@/components/UssdPay";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ma commande" };
 
-export default async function Confirmation({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string }> }) {
-  const [{ id }, { t }] = await Promise.all([params, searchParams]);
+export default async function Confirmation({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string; openUssd?: string }> }) {
+  const [{ id }, { t, openUssd }] = await Promise.all([params, searchParams]);
   const _id = oid(id);
   const [user, s] = await Promise.all([getCurrentUser(), getSettings()]);
   const doc = _id ? await (await getDb()).collection("orders").findOne({ _id }) : null;
@@ -33,7 +33,7 @@ export default async function Confirmation({ params, searchParams }: { params: P
         {o.items.map((i, k) => <div className="oline" key={k}>
           {i.image ? <img src={i.image} alt="" /> : <div className="ph">🍽️</div>}
           <span><strong>{i.quantity} × {i.name}</strong>
-            {i.variantDetails?.length ? i.variantDetails.map((v) => <small className="muted" key={v.variantId} style={{ display: "block" }}><strong>{v.variantLabel}</strong>{v.portionFormats.length ? ` : ${v.portionFormats.map((f) => `${f.name} (${fcfa(f.price)})`).join(", ")}` : ` : sans format (${fcfa(v.basePrice)})`}</small>) : i.variantLabel ? <small className="muted" style={{ display: "block" }}>{i.variantLabel}</small> : null}
+            {i.variantDetails?.length ? i.variantDetails.map((v) => <small className="muted" key={v.variantId} style={{ display: "block" }}><strong>{v.variantLabel}</strong>{v.portionFormats.length ? ` : ${v.portionFormats.map((f) => `${f.name} (${fcfa(f.price)})`).join(", ")}` : ""}</small>) : i.variantLabel ? <small className="muted" style={{ display: "block" }}>{i.variantLabel}</small> : null}
             {!i.variantDetails?.length && i.portionFormats?.map((f) => <small className="muted" key={f.id} style={{ display: "block" }}>{f.name} : {fcfa(f.price)}</small>)}
             {(i.options || []).filter((option) => option.role !== "variant").length > 0 && <small className="muted" style={{ display: "block" }}>Autres choix : {(i.options || []).filter((option) => option.role !== "variant").map((option) => option.label).join(", ")}</small>}
             {i.composedDish?.components?.length ? <small className="muted" style={{ display: "block" }}>{i.composedDish.components.join(" · ")}</small> : null}
@@ -44,7 +44,7 @@ export default async function Confirmation({ params, searchParams }: { params: P
         <div className="total big"><span>Total</span><span>{fcfa(o.total)}</span></div>
         <p className="muted">Livraison : {o.address}{o.city ? `, ${o.city}` : ""}{o.location ? " (position GPS enregistrée)" : ""}</p>
       </div>
-      {o.paymentMethod === "ussd" && ["pending", "awaiting_verification"].includes(o.paymentStatus) && <UssdPay id={o._id} token={t || ""} codes={codes} operator={o.operator || "TMoney"} instructions={s.paymentInstructions} status={o.paymentStatus} reference={o.reference} amount={o.total} />}
+      {o.paymentMethod === "ussd" && ["pending", "awaiting_verification"].includes(o.paymentStatus) && <UssdPay id={o._id} token={t || ""} codes={codes} operator={o.operator || "TMoney"} instructions={s.paymentInstructions} status={o.paymentStatus} reference={o.reference} amount={o.total} autoOpen={openUssd === "1"} />}
       {o.paymentMethod === "delivery" && <p className="muted">Vous paierez à la réception de votre commande.</p>}
       <p style={{ marginTop: "1.5rem", display: "flex", gap: ".6rem", flexWrap: "wrap" }}><Link href="/menu" className="btn btn-primary">Continuer mes achats</Link>{user && <Link href="/mon-compte" className="btn btn-ghost" style={{ color: "var(--brown)" }}>Mes commandes</Link>}</p>
     </div>

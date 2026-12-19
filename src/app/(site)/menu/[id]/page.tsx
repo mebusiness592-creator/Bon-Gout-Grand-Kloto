@@ -19,7 +19,7 @@ export default async function Detail({ params }: { params: Promise<{ id: string 
   return (
     <div className="container section">
       <Link href={back} className="muted">← {cat ? cat.name : p.section === "restaurant" ? "Menu" : "Boutique"}</Link>
-      <div style={{ marginTop: "1rem" }}><ProductOrder p={p} aiEnabled={Boolean(settings && settings.ai.enabled && settings.ai.customerEnabled)} /></div>
+      <div style={{ marginTop: "1rem" }}><ProductOrder p={p} aiEnabled={Boolean(settings && settings.ai.enabled && settings.ai.customerEnabled)} classicModeEnabled={Boolean(settings?.classicOrderEnabled)} /></div>
     </div>
   );
 }

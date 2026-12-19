@@ -26,7 +26,7 @@ export function CartView({ deliveryFee, freeFrom }: { deliveryFee: number; freeF
                   {l.variantPortionGroups?.length ? <div className="cart-choice-list">
                     {l.variantPortionGroups.map((variant) => <div className="cart-choice" key={variant.variantId}>
                       <strong>{variant.variantLabel}</strong>
-                      {variant.formats.length ? variant.formats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>{fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>) : <div className="cart-choice-row"><span>Sans format</span><strong>{fcfa(variant.basePrice)}</strong></div>}
+                      {variant.formats.length ? variant.formats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>{fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>) : null}
                     </div>)}
                   </div> : legacyFormats.length > 0 ? <div className="cart-choice-list"><strong className="muted" style={{ fontSize: ".78rem" }}>Formats sélectionnés</strong>{legacyFormats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>{fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>)}</div> : null}
                   {!l.variantPortionGroups?.length && l.variantLabel ? <div className="muted" style={{ fontSize: ".82rem" }}>{l.variantLabel}</div> : null}

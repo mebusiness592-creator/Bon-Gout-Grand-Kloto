@@ -73,7 +73,7 @@ export function OrderItemBlock({ i }: { i: OrderItem }) {
         {i.variantDetails?.length ? <div className="osec"><h5>Variantes et portions choisies</h5>
           {i.variantDetails.map((variant) => <div className="variant-order-group" key={variant.variantId}>
             <strong>{variant.variantLabel}</strong>
-            {variant.portionFormats.length ? variant.portionFormats.map((format) => <div className="ocard-detail" key={format.id}><span>Portion : {format.name}</span><strong>{fcfa(format.price)}</strong></div>) : <div className="ocard-detail"><span>Sans format</span><strong>{fcfa(variant.basePrice)}</strong></div>}
+            {variant.portionFormats.length ? variant.portionFormats.map((format) => <div className="ocard-detail" key={format.id}><span>Portion : {format.name}</span><strong>{fcfa(format.price)}</strong></div>) : null}
           </div>)}
           <div className="orow" style={{ gridTemplateColumns: "1fr auto", borderTop: "1px solid var(--line)", marginTop: ".35rem", paddingTop: ".45rem" }}><strong>Total variantes et portions</strong><span className="tagpaid">{fcfa(dish)}</span></div>
         </div> : <div className="osec"><h5>Plat</h5>
