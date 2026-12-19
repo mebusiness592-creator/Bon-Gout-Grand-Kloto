@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { Check, ShoppingBasket } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ShoppingBasket, Mic } from "lucide-react";
 import { useCart, type CartOption } from "./CartProvider";
 import { Slides } from "./Slides";
 import type { OptionGroup, OptionItem, Product } from "@/lib/types";
@@ -8,8 +8,10 @@ import { groupsOf, itemKind } from "@/lib/options";
 import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricing";
 
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
+type AiOrderResponse = { error?: string; composedDishId?: string; options?: { groupId: string; itemId: string; amount?: number }[]; portionFormatIds?: string[]; unitPrice?: number; quantity?: number; needsManual?: unknown[]; corrections?: unknown[] };
+type ProductSpeechRecognition = { lang: string; interimResults: boolean; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
-export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false }: { p: Product; aiEnabled?: boolean; classicModeEnabled?: boolean }) {
+export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false, initialAiRequest = "" }: { p: Product; aiEnabled?: boolean; classicModeEnabled?: boolean; initialAiRequest?: string }) {
   const { add } = useCart();
   const rank = (g: OptionGroup) => (g.role === "variant" ? 0 : g.role === "sauce" ? 1 : g.role === "extra" ? 2 : 3);
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
@@ -33,6 +35,9 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false 
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiMessage, setAiMessage] = useState("");
+  const [micListening, setMicListening] = useState(false);
+  const speechRef = useRef<ProductSpeechRecognition | null>(null);
+  const initialAiProcessed = useRef(false);
   const [guidedMode, setGuidedMode] = useState(false);
   const [guidedStep, setGuidedStep] = useState(0);
   const out = !p.available || (typeof p.stock === "number" && p.stock <= 0);
@@ -51,6 +56,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false 
     : currentStep?.id === "summary" ? "Vérifiez vos choix et le montant estimé avant l'ajout au panier."
     : currentStep?.id.startsWith("group:") ? "Choisissez les éléments souhaités, puis passez à l'étape suivante."
     : "Suivez les étapes pour composer votre plat.";
+
+  useEffect(() => () => { speechRef.current?.stop(); }, []);
 
   const amountOf = (it: OptionItem, text: string) => { const k = itemKind(it); return k === "none" ? 0 : k === "fixed" ? (it.priceMin as number) : Number(text); };
   // Avec plusieurs variantes, le prix de chaque variante sélectionnée s'additionne.
@@ -102,41 +109,74 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false 
     setTimeout(() => setFlash(null), 2600);
   }
 
-  async function askAi() {
-    if (!aiEnabled || !aiText.trim() || aiBusy) return;
-    setAiBusy(true); setAiError(""); setAiMessage("");
-    const r = await fetch("/api/ai/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: p._id, text: aiText.trim() }) });
-    const d = await r.json().catch(() => ({}));
+  async function askAi(requestText = aiText) {
+    const request = requestText.trim();
+    if (!aiEnabled || !request || aiBusy) return;
+    setAiText(request); setAiBusy(true); setAiError(""); setAiMessage("");
+    let response: Response;
+    let data: AiOrderResponse = {};
+    try {
+      response = await fetch("/api/ai/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: p._id, text: request }) });
+      data = await response.json().catch(() => ({} as AiOrderResponse));
+    } catch {
+      setAiBusy(false); setAiError("L'assistant n'a pas pu être contacté. Vérifiez votre connexion puis réessayez."); return;
+    }
     setAiBusy(false);
-    if (!r.ok) { setAiError(d.error || "Aide IA momentanément indisponible. Vous pouvez continuer manuellement."); return; }
-    if (d.composedDishId) {
-      setOrderMode("ready"); setPresetId(d.composedDishId);
+    if (!response.ok) { setAiError(data.error || "Aide IA momentanément indisponible. Vous pouvez continuer manuellement."); return; }
+    if (data.composedDishId) {
+      setOrderMode("ready"); setPresetId(data.composedDishId);
     } else {
       setOrderMode("custom");
       const next: Sel = {};
-      for (const o of d.options || []) {
-        const g = groups.find((x) => x.id === o.groupId);
-        const it = g?.items.find((x) => x.id === o.itemId);
-        if (!g || !it) continue;
-        next[o.groupId] = { ...(next[o.groupId] || {}), [o.itemId]: String(o.amount ?? it.priceMin ?? "") };
+      for (const option of data.options || []) {
+        const group = groups.find((item) => item.id === option.groupId);
+        const item = group?.items.find((entry) => entry.id === option.itemId);
+        if (!group || !item) continue;
+        next[option.groupId] = { ...(next[option.groupId] || {}), [option.itemId]: String(option.amount ?? item.priceMin ?? "") };
       }
       setSel(next);
-      const selectedVariantsForFormats = (d.options || []).filter((o: { groupId: string; itemId: string }) => groups.find((g) => g.id === o.groupId)?.role === "variant");
-      if (selectedVariantsForFormats.length) {
+      const selectedVariants = (data.options || []).filter((option) => groups.find((group) => group.id === option.groupId)?.role === "variant");
+      if (selectedVariants.length) {
         const byVariant: Record<string, string[]> = {};
-        for (const v of selectedVariantsForFormats) {
-          const it = groups.find((g) => g.id === v.groupId)?.items.find((x) => x.id === v.itemId);
-          const ids = (d.portionFormatIds || []).filter((id: string) => it?.portionFormats?.some((f) => f.id === id));
-          if (ids.length) byVariant[v.itemId] = ids;
+        for (const variant of selectedVariants) {
+          const item = groups.find((group) => group.id === variant.groupId)?.items.find((entry) => entry.id === variant.itemId);
+          const ids = (data.portionFormatIds || []).filter((id) => item?.portionFormats?.some((format) => format.id === id));
+          if (ids.length) byVariant[variant.itemId] = ids;
         }
-        setSelectedVariantFormats(byVariant);
-      } else setSelectedPortionFormatIds(d.portionFormatIds || []);
-      setAmount(typeof d.unitPrice === "number" ? String(d.unitPrice) : String(p.price));
+        setSelectedPortionFormatIds([]); setSelectedVariantFormats(byVariant);
+      } else {
+        setSelectedVariantFormats({}); setSelectedPortionFormatIds(data.portionFormatIds || []);
+      }
+      setAmount(typeof data.unitPrice === "number" ? String(data.unitPrice) : String(p.price));
     }
-    setQty(Math.min(30, Math.max(1, Number(d.quantity) || 1)));
-    const pending = Array.isArray(d.needsManual) ? d.needsManual.filter((v: unknown) => typeof v === "string") : [];
-    setAiMessage(pending.length ? `Vos choix ont été préremplis. À compléter : ${pending.join(" · ")}` : "Vos choix ont été préremplis. Vérifiez-les avant de les ajouter au panier.");
+    setQty(Math.min(30, Math.max(1, Number(data.quantity) || 1)));
+    const pending = Array.isArray(data.needsManual) ? data.needsManual.filter((value): value is string => typeof value === "string") : [];
+    const corrections = Array.isArray(data.corrections) ? data.corrections.filter((value): value is string => typeof value === "string") : [];
+    setAiMessage([corrections.join(" "), pending.length ? `À compléter : ${pending.join(" · ")}` : "Vos choix ont été préremplis. Vérifiez-les avant de les ajouter au panier."].filter(Boolean).join(" "));
     if (guidedMode) setGuidedStep(0);
+  }
+
+  useEffect(() => {
+    if (aiEnabled && initialAiRequest.trim() && !initialAiProcessed.current) {
+      initialAiProcessed.current = true;
+      void askAi(initialAiRequest);
+    }
+    // Demande envoyée par l'assistant de profil : traitement unique à l'arrivée sur la fiche.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function dictate() {
+    type SpeechWindow = Window & { SpeechRecognition?: new () => ProductSpeechRecognition; webkitSpeechRecognition?: new () => ProductSpeechRecognition };
+    const browser = window as SpeechWindow;
+    const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (!Speech) { setAiError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre demande."); return; }
+    if (micListening) { speechRef.current?.stop(); setMicListening(false); return; }
+    const recognition = new Speech(); speechRef.current = recognition;
+    recognition.lang = "fr-FR"; recognition.interimResults = false;
+    recognition.onresult = (event) => { const transcript = event.results[0]?.[0]?.transcript || ""; if (transcript) setAiText((previous) => `${previous}${previous ? " " : ""}${transcript}`); };
+    recognition.onerror = () => { setAiError("La dictée vocale n'a pas abouti. Réessayez."); setMicListening(false); };
+    recognition.onend = () => { setMicListening(false); speechRef.current = null; };
+    setAiError(""); setMicListening(true); try { recognition.start(); } catch { setMicListening(false); setAiError("Impossible de démarrer le microphone."); }
   }
 
   function click() {
@@ -235,9 +275,12 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false 
         {aiEnabled && p.section === "restaurant" && <section className="pdg pd-ai">
           <strong className="pd-ai-title">Besoin d'aide pour choisir ?</strong>
           <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
-          <textarea rows={1} maxLength={300} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Ex. : fufu manioc, sauce arachide et poulet…" />
+          <textarea rows={2} maxLength={1600} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
+          <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".35rem" }}>
+            <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}><Mic size={16} /> {micListening ? "Écoute en cours…" : "Dicter"}</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}>{aiBusy ? "Compréhension…" : "Comprendre et sélectionner"}</button>
+          </div>
           {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
-          <button type="button" className="btn btn-light btn-sm" style={{ marginTop: ".25rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
         </section>}
         {p.section === "restaurant" && !p.composedDishes?.length && (classicModeEnabled ? <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>

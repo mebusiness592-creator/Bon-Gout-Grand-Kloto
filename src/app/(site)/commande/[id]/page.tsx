@@ -43,7 +43,7 @@ export default async function Confirmation({ params, searchParams }: { params: P
         </div>)}
         {typeof o.deliveryFee === "number" && <div className="total"><span>Livraison</span><span>{fcfa(o.deliveryFee)}</span></div>}
         <div className="total big"><span>Total</span><span>{fcfa(o.total)}</span></div>
-        <p className="muted">Livraison : {o.address}{o.city ? `, ${o.city}` : ""}{o.location ? " (position GPS enregistrée)" : ""}</p>
+        <p className="muted">Livraison : {o.address || o.city ? [o.address, o.city].filter(Boolean).join(", ") : "Adresse non renseignée"}{o.location ? " (position GPS enregistrée)" : ""}</p>
       </div>
       {o.paymentMethod === "ussd" && ["pending", "awaiting_verification"].includes(o.paymentStatus) && <UssdPay id={o._id} token={t || ""} codes={codes} operator={o.operator || "TMoney"} instructions={s.paymentInstructions} status={o.paymentStatus} reference={o.reference} amount={o.total} />}
       {o.paymentMethod === "delivery" && <p className="muted">Vous paierez à la réception de votre commande.</p>}

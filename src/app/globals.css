@@ -433,3 +433,21 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
 .site-ai-actions{display:flex;justify-content:flex-end;gap:.35rem}.site-ai-actions button{display:grid;place-items:center;width:36px;height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--brown);cursor:pointer}.site-ai-actions button[type=submit]{background:var(--flame);color:#fff;border-color:var(--flame)}.site-ai-actions button:disabled{opacity:.5;cursor:not-allowed}.site-ai-compose small{font-size:.68rem;color:var(--muted);}
 .site-ai-page-panel{width:min(760px,100%);height:min(720px,calc(100dvh - 210px));min-height:480px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 5px 24px #0000000d;}
 @media(max-width:600px){.site-ai-float{right:10px;bottom:calc(74px + env(safe-area-inset-bottom));}.site-ai-launch{padding:.75rem .85rem}.site-ai-launch span{font-size:.83rem}.site-ai-panel{width:calc(100vw - 20px);height:min(560px,calc(100dvh - 105px));}.site-ai-page-panel{height:calc(100dvh - 230px);min-height:420px;}}
+
+/* Assistant client : rendu des réponses riches et déplacement du bouton flottant */
+.site-ai-launch{touch-action:none;cursor:grab;user-select:none;}
+.site-ai-rich{display:grid;gap:.45rem;white-space:normal;overflow-wrap:anywhere;}
+.site-ai-rich p{margin:0;}
+.site-ai-rich h4{margin:.15rem 0;font-size:.98rem;color:var(--ink);}
+.site-ai-rich ul,.site-ai-rich ol{margin:.1rem 0;padding-left:1.3rem;}
+.site-ai-rich a{color:var(--flame);text-decoration:underline;overflow-wrap:anywhere;}
+.site-ai-rich code{background:#f1eee9;border-radius:4px;padding:.08rem .25rem;}
+.site-ai-table-wrap{max-width:100%;overflow-x:auto;}
+.site-ai-rich table{border-collapse:collapse;width:100%;font-size:.82rem;}
+.site-ai-rich th,.site-ai-rich td{border:1px solid var(--line);padding:.35rem .45rem;text-align:left;vertical-align:top;}
+.site-ai-rich pre{max-width:100%;overflow:auto;background:#f7f4ef;border-radius:8px;padding:.6rem;font-size:.8rem;white-space:pre-wrap;}
+.site-ai-actions button.site-ai-listening{background:#fee2e2;color:#a11;border-color:#e8aaaa;}
+
+/* Champ de renseignements complémentaires compact sur la page de commande */
+.checkout-notes{height:44px;min-height:44px;max-height:96px;padding:.45rem .65rem;line-height:1.35;resize:vertical;font-size:.9rem;}
+.pd .pd-ai .btn.active{background:#fee2e2;color:#991b1b;border:1px solid #e8aaaa;}

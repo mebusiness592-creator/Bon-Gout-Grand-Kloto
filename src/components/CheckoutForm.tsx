@@ -1,5 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCart } from "./CartProvider";
@@ -17,15 +18,50 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
   const [loc, setLoc] = useState<{ latitude: number; longitude: number; accuracy?: number } | null>(null);
   const [geo, setGeo] = useState<Geo>("idle"); const [geoMsg, setGeoMsg] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
+  const [ussdPreviewCode, setUssdPreviewCode] = useState("");
   const auto = useRef(false); // vrai tant que l'adresse a été remplie automatiquement (et pas modifiée à la main)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (k === "address" || k === "city") auto.current = false;
     setF((p) => ({ ...p, [k]: e.target.value }));
   };
 
+  const fee = freeFrom > 0 && subtotal >= freeFrom ? 0 : deliveryFee;
+
+  useEffect(() => {
+    let active = true;
+    setUssdPreviewCode(""); setCopyError("");
+    if (pay !== "ussd" || f.phone.replace(/\D/g, "").length < 8 || subtotal <= 0) return () => { active = false; };
+    const timer = window.setTimeout(() => {
+      void fetch("/api/ussd/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operator, phone: f.phone, items: lines.map((line) => ({ productId: line.productId, unitPrice: line.baseUnit, composedDishId: line.composedDishId, portionFormatId: line.portionFormatId, portionFormatIds: line.portionFormats?.map((format) => format.id), quantity: line.quantity, options: (line.options || []).map((option) => ({ groupId: option.groupId, itemId: option.itemId, amount: option.amount })) })) }),
+      }).then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (active && response.ok && typeof data.code === "string") setUssdPreviewCode(data.code);
+        else if (active) setCopyError(data.error || "Code USSD indisponible.");
+      }).catch(() => { if (active) setCopyError("Code USSD momentanément indisponible."); });
+    }, 450);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [pay, operator, f.phone, subtotal, lines]);
+
+  async function copyUssdPreview() {
+    setCopyError(""); setCopied(false);
+    if (!ussdPreviewCode) { setCopyError("Le code n'est pas encore prêt. Vérifiez le numéro et réessayez."); return; }
+    try { await navigator.clipboard.writeText(ussdPreviewCode); setCopied(true); }
+    catch {
+      try {
+        const field = document.createElement("textarea"); field.value = ussdPreviewCode; field.setAttribute("readonly", ""); field.style.position = "fixed"; field.style.opacity = "0"; document.body.appendChild(field); field.select();
+        const ok = document.execCommand("copy"); document.body.removeChild(field);
+        if (!ok) throw new Error("copy failed");
+        setCopied(true);
+      } catch { setCopyError("Impossible de copier le code automatiquement sur cet appareil."); }
+    }
+  }
+
   if (!ready) return <p className="muted">Chargement…</p>;
   if (!lines.length) return <div className="panel center"><p>Votre panier est vide.</p><Link href="/menu" className="btn btn-primary">Voir le menu</Link></div>;
-  const fee = freeFrom > 0 && subtotal >= freeFrom ? 0 : deliveryFee;
 
   function share() {
     setGeoMsg("");
@@ -64,16 +100,26 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
     );
   }
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); setErr(""); setBusy(true);
-    const r = await fetch("/api/orders", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...f, paymentMethod: pay, operator: pay === "ussd" ? operator : undefined, location: loc, items: lines.map((l) => ({ productId: l.productId, unitPrice: l.baseUnit, composedDishId: l.composedDishId, portionFormatId: l.portionFormatId, portionFormatIds: l.portionFormats?.map((f) => f.id), quantity: l.quantity, options: (l.options || []).map((o) => ({ groupId: o.groupId, itemId: o.itemId, amount: o.amount })) })) }),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (r.status === 401) { router.replace(`/connexion?next=${encodeURIComponent("/commande")}`); return; }
-    if (!r.ok) { setErr(d.error || "Commande impossible."); setBusy(false); return; }
-    clear();
-    router.push(`/commande/${d.id}?t=${d.token}`);
+    e.preventDefault(); if (busy) return;
+    setErr(""); setBusy(true);
+    // La fenêtre est réservée pendant le clic utilisateur ; le serveur renvoie ensuite le code calculé sur le total réel.
+    const dialer = pay === "ussd" ? window.open("about:blank", "_blank") : null;
+    try {
+      const r = await fetch("/api/orders", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...f, paymentMethod: pay, operator: pay === "ussd" ? operator : undefined, location: loc, items: lines.map((l) => ({ productId: l.productId, unitPrice: l.baseUnit, composedDishId: l.composedDishId, portionFormatId: l.portionFormatId, portionFormatIds: l.portionFormats?.map((f) => f.id), quantity: l.quantity, options: (l.options || []).map((o) => ({ groupId: o.groupId, itemId: o.itemId, amount: o.amount })) })) }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) { dialer?.close(); router.replace(`/connexion?next=${encodeURIComponent("/commande")}`); setBusy(false); return; }
+      if (!r.ok) { dialer?.close(); setErr(d.error || "Commande impossible."); setBusy(false); return; }
+      if (pay === "ussd" && typeof d.ussdCode === "string" && d.ussdCode) {
+        const telUrl = `tel:${d.ussdCode.replace(/#/g, "%23")}`;
+        if (dialer) dialer.location.href = telUrl; else window.location.href = telUrl;
+      } else dialer?.close();
+      clear(); router.push(`/commande/${d.id}?t=${d.token}`);
+    } catch {
+      dialer?.close(); setErr("La commande n'a pas pu être envoyée. Vérifiez votre connexion puis réessayez."); setBusy(false);
+    }
   }
   return (
     <form className="cols2" onSubmit={submit}>
@@ -91,15 +137,15 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
         </div>
         <label htmlFor="n">Nom et prénom</label><input id="n" value={f.customerName} onChange={set("customerName")} required minLength={2} maxLength={100} autoComplete="name" />
         <label htmlFor="p">Téléphone</label><input id="p" type="tel" value={f.phone} onChange={set("phone")} required autoComplete="tel" />
-        <label htmlFor="a">Adresse de livraison</label><input id="a" value={f.address} onChange={set("address")} required minLength={4} maxLength={500} autoComplete="street-address" />
-        <label htmlFor="c">Ville ou quartier</label><input id="c" value={f.city} onChange={set("city")} maxLength={100} />
-        <label htmlFor="i">Informations complémentaires (repère, étage…)</label><textarea id="i" rows={2} value={f.notes} onChange={set("notes")} maxLength={500} />
+        <label htmlFor="a">Adresse de livraison (facultatif)</label><input id="a" value={f.address} onChange={set("address")} maxLength={500} autoComplete="street-address" />
+        <label htmlFor="c">Ville ou quartier (facultatif)</label><input id="c" value={f.city} onChange={set("city")} maxLength={100} />
+        <label htmlFor="i">Informations complémentaires (facultatif)</label><textarea id="i" className="checkout-notes" rows={1} value={f.notes} onChange={set("notes")} maxLength={500} placeholder="Repère, étage…" />
         <h3 style={{ marginTop: "1.4rem" }}>Mode de paiement</h3>
         <div className="payopts" role="radiogroup" aria-label="Mode de paiement">
           {allowUssd && <button type="button" role="radio" aria-checked={pay === "ussd"} className={`payopt ${pay === "ussd" ? "on" : ""}`} onClick={() => setPay("ussd")}><span className="acc-ind">{pay === "ussd" ? "✓" : ""}</span><span><strong>📱 Mobile money (USSD)</strong><small>TMoney ou Flooz : le code se compose en un clic</small></span></button>}
           {allowCod && <button type="button" role="radio" aria-checked={pay === "delivery"} className={`payopt ${pay === "delivery" ? "on" : ""}`} onClick={() => setPay("delivery")}><span className="acc-ind">{pay === "delivery" ? "✓" : ""}</span><span><strong>💵 Paiement à la livraison</strong><small>Vous payez à la réception de votre commande</small></span></button>}
         </div>
-        {allowUssd && pay === "ussd" && <><label>Votre opérateur</label><div className="chips" style={{ marginTop: ".3rem" }}><button type="button" className={`chip ${operator === "TMoney" ? "on" : ""}`} onClick={() => setOperator("TMoney")}>TMoney</button><button type="button" className={`chip ${operator === "Flooz" ? "on" : ""}`} onClick={() => setOperator("Flooz")}>Flooz</button></div></>}
+        {allowUssd && pay === "ussd" && <><label>Votre opérateur</label><div className="chips" style={{ marginTop: ".3rem" }}><button type="button" className={`chip ${operator === "TMoney" ? "on" : ""}`} onClick={() => { setOperator("TMoney"); setCopied(false); setCopyError(""); }}>TMoney</button><button type="button" className={`chip ${operator === "Flooz" ? "on" : ""}`} onClick={() => { setOperator("Flooz"); setCopied(false); setCopyError(""); }}>Flooz</button></div><p className="muted" style={{ fontSize: ".82rem", margin: ".5rem 0 .3rem" }}>Le code de paiement reste masqué. Vous pouvez le copier avant de valider la commande.</p><button type="button" className="btn btn-light btn-sm" onClick={copyUssdPreview} disabled={!ussdPreviewCode}><Copy size={16} /> {copied ? "Code USSD copié !" : "Copier le code USSD"}</button>{!ussdPreviewCode && !copyError && <small className="muted">Préparation du code…</small>}{copyError && <p className="err" role="alert">{copyError}</p>}</>}
         {!allowUssd && !allowCod && <div className="err">Aucun mode de paiement n&apos;est activé pour le moment.</div>}
       </div>
       <div className="panel">
@@ -114,7 +160,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
         </div>)}
         <div className="total"><span>Livraison</span><span>{fee ? fcfa(fee) : "—"}</span></div>
         <div className="total big"><span>Total</span><span>{fcfa(subtotal + fee)}</span></div>
-        <button className="btn btn-primary" style={{ width: "100%", marginTop: ".8rem" }} disabled={busy || (!allowUssd && !allowCod)}>{busy ? "Envoi…" : pay === "ussd" ? "Valider et passer au paiement" : "Confirmer la commande"}</button>
+        <button className="btn btn-primary" style={{ width: "100%", marginTop: ".8rem" }} disabled={busy || (!allowUssd && !allowCod)}>{busy ? "Préparation du paiement…" : pay === "ussd" ? "Valider ma commande" : "Confirmer la commande"}</button>
         <p className="muted" style={{ fontSize: ".8rem" }}>En commandant, vous acceptez nos <Link href="/conditions">conditions générales</Link>.</p>
       </div>
     </form>

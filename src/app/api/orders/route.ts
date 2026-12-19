@@ -10,12 +10,13 @@ import { groupsOf, itemKind } from "@/lib/options";
 import type { OrderOption } from "@/lib/types";
 import { notify } from "@/lib/notify";
 import { maskedOrderReference, orderItemsLabel } from "@/lib/notificationMessages";
+import { buildUssd } from "@/lib/ussd";
 
 const schema = z.object({
   customerName: z.string().trim().min(2).max(100),
   phone: z.string().trim().regex(/^[+0-9\s().-]{6,20}$/),
-  address: z.string().trim().min(4).max(500),
-  city: z.string().trim().max(100).optional(),
+  address: z.string().trim().max(500).optional().default(""),
+  city: z.string().trim().max(100).optional().default(""),
   notes: z.string().trim().max(500).optional(),
   paymentMethod: z.enum(["ussd", "delivery"]),
   operator: z.enum(["TMoney", "Flooz"]).optional(),
@@ -175,7 +176,7 @@ export async function POST(req: NextRequest) {
 
     const order = {
       reference: "BG-" + randomBytes(4).toString("hex").toUpperCase(), accessToken: randomBytes(16).toString("hex"),
-      userId: user?.id || null, customerName: data.customerName, phone: data.phone, address: data.address,
+      userId: user?.id || null, customerName: data.customerName, phone: data.phone, address: data.address || "",
       city: data.city || "", notes: data.notes || "", section, items, subtotal, deliveryFee, total: subtotal + deliveryFee,
       paymentMethod: data.paymentMethod, operator: data.paymentMethod === "ussd" ? data.operator : null,
       location: data.location || null, status: "pending", paymentStatus: data.paymentMethod === "ussd" ? "pending" : "cod",
@@ -188,7 +189,8 @@ export async function POST(req: NextRequest) {
       if (typeof p.stock === "number" && p.stock - (qtyByProduct.get(p._id.toString()) as number) <= 3) await notify({ audience: "admin", title: "Stock faible", message: `« ${p.name} » : il reste ${Math.max(0, p.stock - (qtyByProduct.get(p._id.toString()) as number))} en stock.`, type: "stock" });
     }
     await notify({ audience: "user", userId: user.id, title: "Commande bien reçue", message: `Nous avons bien reçu votre commande de ${orderItemsLabel(items as { name?: string }[])} (réf. ${maskedOrderReference(order.reference)}). Notre équipe la prépare avec attention.`, orderId: id, type: "order", image: (items[0]?.image as string | null) || null });
-    return json({ id, reference: order.reference, token: order.accessToken });
+    const ussdCode = data.paymentMethod === "ussd" ? buildUssd(data.operator, order.total, order.reference, order.phone) : null;
+    return json({ id, reference: order.reference, token: order.accessToken, ussdCode });
   } catch {
     return json({ error: "Impossible d'enregistrer la commande." }, 500);
   }

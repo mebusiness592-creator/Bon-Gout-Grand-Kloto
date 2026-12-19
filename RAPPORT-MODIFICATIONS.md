@@ -109,7 +109,7 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 - Ajout du réglage « Afficher le mode classique » ; désactivé par défaut. Le guide étape par étape reste facultatif et ses étapes sont construites à partir des groupes et formats réellement présents sur chaque plat.
 - Affichage des variantes sans format sans libellé « Sans format » ni répétition du prix comme s'il s'agissait d'un format, tout en conservant le prix total calculé.
 - Reconnaissance des variables `TMONEY_USSD_TEMPLATE` et `FLOOZ_USSD_TEMPLATE` ainsi que des anciens noms. Affichage de leur état dans Paramètres.
-- Après la validation de commande en USSD, tentative d'ouverture automatique du composeur téléphonique ; le bouton manuel reste disponible en cas de blocage du navigateur.
+- Le déclenchement du composeur téléphonique est désormais associé au bouton « Valider ma commande » sur la page de finalisation ; le code reste masqué et peut être copié. La page de confirmation conserve le bouton « Confirmer que j'ai payé ».
 
 ## Retouches demandées — assistant IA, commandes et paiement
 
@@ -124,7 +124,7 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 
 ### Présentation et navigation
 - Le panneau IA sur les pages de plats côté client a été rendu plus compact et discret. Les fonctions et le parcours de commande existants sont conservés.
-- Aucun icône flottant IA n'a été ajouté : cette fonctionnalité reste reportée, conformément à la demande.
+- Un assistant conversationnel flottant client a ensuite été ajouté sur les pages publiques, avec déplacement possible à l’écran et accès complémentaire depuis le profil. Il disparaît lorsque l’IA client est désactivée dans l’administration.
 
 ### Détails des commandes
 - Le panier et les détails de commande affichent chaque variante avec son prix de base lorsqu'il existe.
@@ -161,3 +161,15 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 - Contrôle TypeScript global/build Next.js : non concluant dans cet environnement, car les dépendances du projet ne sont pas installées (`next`, `react`, `mongodb`, `zod` et types associés absents). Le build complet n'a donc pas été déclaré réussi.
 - Recherche web et recherche d'images nécessitent que le projet Google AI associé à `GEMINI_API_KEY` autorise l'API Interactions et l'outil Google Search ; les quotas et conditions Google s'appliquent.
 - Les tests réels du composeur USSD, du microphone, de la recherche Google et de la base MongoDB restent à effectuer après déploiement sur l'environnement du restaurant.
+
+
+## Dernières corrections demandées — commande et assistants clients
+- Les seuls champs obligatoires du formulaire de finalisation sont maintenant le nom et le téléphone. L'adresse, la ville/quartier, la position GPS et les informations complémentaires sont facultatifs côté formulaire et côté API.
+- Le champ d'informations complémentaires a une hauteur initiale réduite pour les écrans mobiles.
+- Le code USSD préparé sur la page de finalisation n'est pas affiché en clair ; le bouton Copier copie toujours le code en mémoire.
+- Les demandes naturelles sur les fiches de plats sont préremplies à partir des options réelles. Les prix fixes annoncés par erreur sont corrigés lorsque la base tarifaire correspondante est identifiable.
+- L'assistant conversationnel client peut orienter vers une fiche de plat pour poursuivre la préparation de commande. Les accès flottant et profil sont conditionnés par l'autorisation IA client.
+
+Fichiers mis à jour pour cette série : `src/components/CheckoutForm.tsx`, `src/app/api/orders/route.ts`, `src/app/api/ai/order/route.ts`, `src/app/api/ai/discover/route.ts`, `src/components/ProductOrder.tsx`, `src/components/SiteAssistant.tsx`, `src/app/globals.css`, `src/app/(site)/commande/[id]/page.tsx`.
+
+Vérification : transpilation syntaxique des fichiers modifiés réussie. Le contrôle TypeScript global n'a pas pu aboutir en raison de l'absence des dépendances du projet ; le build Next.js complet n'est donc pas déclaré réussi.
