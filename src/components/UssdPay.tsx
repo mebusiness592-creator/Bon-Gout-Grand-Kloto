@@ -1,28 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Copy, Phone } from "lucide-react";
 import { fcfa } from "@/lib/pricing";
 
 type Op = "TMoney" | "Flooz";
-export function UssdPay({ id, token, codes, operator, instructions, status, reference, amount, autoOpen = false }: { id: string; token: string; codes: Record<Op, string | null>; operator: string; instructions: string; status: string; reference: string; amount: number; autoOpen?: boolean }) {
+export function UssdPay({ id, token, codes, operator, instructions, status, reference, amount }: { id: string; token: string; codes: Record<Op, string | null>; operator: string; instructions: string; status: string; reference: string; amount: number }) {
   const [st, setSt] = useState(status);
   const [op, setOp] = useState<Op>(operator === "Flooz" ? "Flooz" : "TMoney");
   const [err, setErr] = useState(""); const [copied, setCopied] = useState(false);
-  const autoAttempted = useRef(false);
   const code = codes[op];
-  useEffect(() => {
-    if (!autoOpen || st !== "pending" || !code || autoAttempted.current) return;
-    autoAttempted.current = true;
-    const timer = window.setTimeout(() => {
-      const link = document.createElement("a");
-      link.href = `tel:${code.replace(/#/g, "%23")}`;
-      link.style.display = "none";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [autoOpen, st, code]);
+  // Le bouton tel: ci-dessous ouvre le composeur à la suite du geste direct du client.
   async function declare() {
     setErr("");
     const r = await fetch(`/api/orders/${id}/declare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, operator: op }) });
@@ -45,7 +32,7 @@ export function UssdPay({ id, token, codes, operator, instructions, status, refe
               <a className="btn btn-gold" href={`tel:${code.replace(/#/g, "%23")}`}><Phone size={16} /> Ouvrir le composeur avec le code</a>
               <button type="button" className="btn btn-light" onClick={copy}><Copy size={16} /> {copied ? "Copié !" : "Copier le code"}</button>
             </div>
-            <p className="muted" style={{ fontSize: ".8rem" }}>Le composeur peut s’ouvrir automatiquement après la commande. Il ne reste qu’à lancer le code et à valider avec votre code secret sur votre téléphone. Sur ordinateur, ou si le code n&apos;est pas prérempli, composez-le manuellement.</p>
+            <p className="muted" style={{ fontSize: ".8rem" }}>Appuyez sur « Ouvrir le composeur » depuis votre téléphone, puis lancez le code et validez avec votre code secret. Les navigateurs peuvent bloquer l'ouverture automatique ; ce bouton déclenche la demande directement. Si votre appareil ne l'ouvre pas, copiez le code et composez-le manuellement.</p>
           </>
         ) : <div className="err">Le code {op} n&apos;est pas encore configuré. Choisissez l&apos;autre opérateur ou contactez le restaurant.</div>}
         {err && <div className="err">{err}</div>}

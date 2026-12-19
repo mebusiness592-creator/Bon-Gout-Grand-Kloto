@@ -1,8 +1,16 @@
 /** Modèles USSD configurés dans Vercel. Les deux conventions de noms sont acceptées
  * pour rester compatibles avec les variables déjà créées et celles proposées récemment. */
 export function getUssdTemplate(operator: string | undefined): string | null {
-  if (operator === "TMoney") return process.env.TMONEY_USSD_TEMPLATE || process.env.USSD_TMoney_TEMPLATE || process.env.USSD_TMONEY_TEMPLATE || null;
-  if (operator === "Flooz") return process.env.FLOOZ_USSD_TEMPLATE || process.env.USSD_Flooz_TEMPLATE || process.env.USSD_FLOOZ_TEMPLATE || null;
+  const candidates = operator === "TMoney"
+    ? [process.env.TMONEY_USSD_TEMPLATE, process.env.USSD_TMoney_TEMPLATE, process.env.USSD_TMONEY_TEMPLATE]
+    : operator === "Flooz"
+      ? [process.env.FLOOZ_USSD_TEMPLATE, process.env.USSD_Flooz_TEMPLATE, process.env.USSD_FLOOZ_TEMPLATE]
+      : [];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const cleaned = candidate.trim().replace(/^(["'])(.*)\1$/, "$2").replace(/\s+/g, "");
+    if (cleaned) return cleaned;
+  }
   return null;
 }
 
@@ -16,6 +24,6 @@ export function buildUssd(operator: string | undefined, amount: number, _referen
   void _reference;
   const tpl = getUssdTemplate(operator);
   if (!tpl) return null;
-  const code = tpl.trim().split("{amount}").join(String(Math.round(amount))).split("{phone}").join(phone.replace(/\D/g, ""));
+  const code = tpl.split("{amount}").join(String(Math.round(amount))).split("{phone}").join(phone.replace(/\D/g, ""));
   return /^\*[0-9*]+#$/.test(code) ? code : null;
 }

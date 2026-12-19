@@ -38,6 +38,7 @@ export const DISH_CSS = `/* Formulaire des plats (administration) et fiches de c
 .otitle{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.4rem;margin:0 0 .3rem}
 .otitle h3{margin:0;letter-spacing:.02em}
 .variant-order-group{display:grid;gap:.14rem;padding:.32rem .48rem;border:1px solid var(--line);border-radius:9px;background:#fffaf3;margin:.22rem 0}.variant-order-group>strong{font-size:.88rem}
+.sauce-order-card{border:1px solid var(--line);border-radius:10px;background:#fffdf8;padding:.3rem .55rem;margin:.25rem 0}
 `;
 
 const sum = (o?: OrderOption[]) => (o || []).reduce((s, x) => s + (x.amount || 0), 0);
@@ -72,15 +73,15 @@ export function OrderItemBlock({ i }: { i: OrderItem }) {
         {i.composedDish ? <div className="osec"><h5>Plat déjà composé par le restaurant</h5><strong>{i.composedDish.name}</strong>{i.composedDish.description && <small>{i.composedDish.description}</small>}<ul style={{ margin: ".3rem 0", paddingLeft: "1.2rem" }}>{i.composedDish.components.map((c, k) => <li key={k}>{c}</li>)}</ul><div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><strong>Prix du plat complet</strong><span className="tagpaid">{fcfa(i.composedDish.price)}</span></div>{i.quantity > 1 && <div className="muted" style={{ fontSize: ".82rem" }}>Prix unitaire : {fcfa(i.unitPrice)} × {i.quantity}</div>}</div> : <>
         {i.variantDetails?.length ? <div className="osec"><h5>Variantes et portions choisies</h5>
           {i.variantDetails.map((variant) => <div className="variant-order-group" key={variant.variantId}>
-            <strong>{variant.variantLabel}</strong>
-            {variant.portionFormats.length ? variant.portionFormats.map((format) => <div className="ocard-detail" key={format.id}><span>Portion : {format.name}</span><strong>{fcfa(format.price)}</strong></div>) : null}
+            <div className="ocard-detail"><strong>{variant.variantLabel}</strong>{variant.basePrice > 0 ? <strong>{fcfa(variant.basePrice)}</strong> : null}</div>
+            {variant.portionFormats.length ? variant.portionFormats.map((format) => <div className="ocard-detail" key={format.id}><span>Format : {format.name}</span><strong>{fcfa(format.price)}</strong></div>) : null}
           </div>)}
           <div className="orow" style={{ gridTemplateColumns: "1fr auto", borderTop: "1px solid var(--line)", marginTop: ".35rem", paddingTop: ".45rem" }}><strong>Total variantes et portions</strong><span className="tagpaid">{fcfa(dish)}</span></div>
         </div> : <div className="osec"><h5>Plat</h5>
           <div className="orow" style={{ gridTemplateColumns: "1fr auto" }}><span>{variants.length ? <>Variantes : <strong>{variants.map((v) => v.label).join(", ")}</strong></> : <>Montant du plat</>}{variants[0]?.description && <small>{variants[0].description}</small>}</span><span className="tagpaid">{fcfa(dish)}</span></div>
           {(i.portionFormats?.length || i.portionFormat) ? <div className="ocard-details"><strong style={{ fontSize: ".78rem" }}>Formats sélectionnés</strong>{(i.portionFormats || (i.portionFormat ? [i.portionFormat] : [])).map((f) => <div className="ocard-detail" key={f.id}><span>• {f.name}</span><strong>{fcfa(f.price)}</strong></div>)}</div> : null}
         </div>}
-        {sauces.length > 0 && [...new Set(sauces.map((o) => o.groupLabel))].map((g) => <div className="osec" key={`sauce-${g}`}><h5>{g || "Sauce"}</h5>{sauces.filter((o) => o.groupLabel === g).map((o, k) => <Row key={`${o.itemId}-${k}`} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>)}
+        {sauces.length > 0 && [...new Set(sauces.map((o) => o.groupLabel))].map((g) => <div className="osec" key={`sauce-${g}`}><h5>{g || "Sauce"}</h5>{sauces.filter((o) => o.groupLabel === g).map((o, k) => <div className="sauce-order-card" key={`${o.itemId}-${k}`}><Row o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} /></div>)}</div>)}
         {[...new Set(extras.map((o) => o.groupLabel))].map((g) => <div className="osec" key={`extra-${g}`}><h5>{g || "Éléments et accompagnements"}</h5>{extras.filter((o) => o.groupLabel === g).map((o, k) => <Row key={`${o.itemId}-${k}`} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>)}
         {groupsOther.map((g) => <div className="osec" key={g}><h5>{g}</h5>{others.filter((o) => o.groupLabel === g).map((o, k) => <Row key={`${o.itemId}-${k}`} o={o} multiplier={Math.max(1, i.portionFormats?.length || (i.portionFormat ? 1 : 1))} />)}</div>)}
         {!opts.length && i.variantLabel && <div className="osec"><h5>Choix du client</h5><div>{i.variantLabel}</div></div>}

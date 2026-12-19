@@ -73,7 +73,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
     if (r.status === 401) { router.replace(`/connexion?next=${encodeURIComponent("/commande")}`); return; }
     if (!r.ok) { setErr(d.error || "Commande impossible."); setBusy(false); return; }
     clear();
-    router.push(`/commande/${d.id}?t=${d.token}${pay === "ussd" ? "&openUssd=1" : ""}`);
+    router.push(`/commande/${d.id}?t=${d.token}`);
   }
   return (
     <form className="cols2" onSubmit={submit}>

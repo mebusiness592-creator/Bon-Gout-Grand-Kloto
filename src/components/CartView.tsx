@@ -17,7 +17,7 @@ export function CartView({ deliveryFee, freeFrom }: { deliveryFee: number; freeF
           <section key={title}><h3 style={{ marginTop: ".6rem" }}>{title}</h3>
             {ls.map((l) => {
               const otherOptions = (l.options || []).filter((o) => o.role !== "variant");
-              const optionGroups = [...new Set(otherOptions.map((o) => o.groupLabel))];
+              const optionGroups = [...new Set(otherOptions.filter((o) => o.role !== "sauce").map((o) => o.groupLabel))];
               const legacyFormats = l.portionFormats || (l.portionFormatName ? [{ id: l.portionFormatId || "legacy", name: l.portionFormatName, price: l.price }] : []);
               return <div className="line" key={l.lineId}>
                 {l.image ? <img src={l.image} alt="" /> : <div className="ph">{l.section === "restaurant" ? "🍛" : "🌴"}</div>}
@@ -25,12 +25,13 @@ export function CartView({ deliveryFee, freeFrom }: { deliveryFee: number; freeF
                   <strong>{l.name}</strong>
                   {l.variantPortionGroups?.length ? <div className="cart-choice-list">
                     {l.variantPortionGroups.map((variant) => <div className="cart-choice" key={variant.variantId}>
-                      <strong>{variant.variantLabel}</strong>
-                      {variant.formats.length ? variant.formats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>{fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>) : null}
+                      <div className="cart-choice-row cart-variant-title"><strong>{variant.variantLabel}</strong>{variant.basePrice > 0 ? <strong>{fcfa(variant.basePrice)}</strong> : null}</div>
+                      {variant.formats.length ? variant.formats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>Format : {fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>) : null}
                     </div>)}
                   </div> : legacyFormats.length > 0 ? <div className="cart-choice-list"><strong className="muted" style={{ fontSize: ".78rem" }}>Formats sélectionnés</strong>{legacyFormats.map((fmt) => <div className="cart-choice-row" key={fmt.id}><span>{fmt.name}</span><strong>{fcfa(fmt.price)}</strong></div>)}</div> : null}
                   {!l.variantPortionGroups?.length && l.variantLabel ? <div className="muted" style={{ fontSize: ".82rem" }}>{l.variantLabel}</div> : null}
-                  {optionGroups.map((group) => <div className="cart-option-group" key={group}><strong>{group} :</strong> <span>{otherOptions.filter((o) => o.groupLabel === group).map((o) => `${o.label}${o.amount ? ` (${fcfa(o.amount)})` : o.free ? " (Gratuit)" : ""}`).join(", ")}</span></div>)}
+                  {[...new Set(otherOptions.filter((o) => o.role === "sauce").map((o) => o.groupLabel))].map((group) => <div className="cart-sauce-box" key={`sauce-${group}`}><strong>{group || "Sauces choisies"}</strong>{otherOptions.filter((o) => o.role === "sauce" && o.groupLabel === group).map((o) => <div className="cart-sauce-row" key={o.itemId}><span>{o.label}</span><strong>{o.amount ? fcfa(o.amount * Math.max(1, l.portionFormats?.length || l.variantPortionGroups?.reduce((sum, variant) => sum + variant.formats.length, 0) || 1)) : o.free ? "Gratuit" : "Inclus"}</strong></div>)}</div>)}
+                  {optionGroups.map((group) => <div className="cart-option-group" key={group}><strong>{group} :</strong> <span>{otherOptions.filter((o) => o.role !== "sauce" && o.groupLabel === group).map((o) => `${o.label}${o.amount ? ` (${fcfa(o.amount)})` : o.free ? " (Gratuit)" : ""}`).join(", ")}</span></div>)}
                   {l.composedDishComponents?.length ? <div className="muted" style={{ fontSize: ".78rem" }}>{l.composedDishComponents.join(" · ")}</div> : null}
                   <div className="muted" style={{ fontSize: ".8rem", marginTop: ".15rem" }}>Quantité générale : <strong>{l.quantity}</strong></div>
                   <div className="qty" style={{ marginTop: ".15rem" }}><button aria-label="Moins" onClick={() => setQty(l.lineId, l.quantity - 1)}>−</button><span>{l.quantity}</span><button aria-label="Plus" onClick={() => setQty(l.lineId, l.quantity + 1)}>+</button></div>
@@ -56,6 +57,11 @@ export function CartView({ deliveryFee, freeFrom }: { deliveryFee: number; freeF
         .cart-choice>strong{font-size:.86rem;color:var(--ink)}
         .cart-choice-row{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem;color:var(--muted)}
         .cart-choice-row strong{white-space:nowrap;color:var(--ink)}
+        .cart-variant-title{align-items:center;color:var(--ink)}
+        .cart-sauce-box{display:grid;gap:.25rem;padding:.45rem .55rem;border:1px solid var(--line);border-radius:9px;background:#fffdf8}
+        .cart-sauce-box>strong{font-size:.78rem;color:var(--ink)}
+        .cart-sauce-row{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem;color:var(--muted)}
+        .cart-sauce-row strong{white-space:nowrap;color:var(--ink)}
         .cart-option-group{font-size:.79rem;line-height:1.35;color:var(--muted)}
         .cart-option-group strong{color:var(--ink)}
       `}</style>

@@ -23,7 +23,10 @@ export function AdminNav({ role, unread, aiEnabled = false }: { role: string; un
         {items.filter(([, , a]) => !a || role === "admin").map(([h, l, , Icon]) => (
           <Link key={h} href={h} prefetch className={path === h ? "on" : ""}><Icon size={18} /><span>{l}{h === "/admin/notifications" && unread > 0 ? ` (${unread})` : ""}</span>{path === h && <i aria-hidden="true" />}</Link>
         ))}
-        {aiEnabled && <Link href="/admin/assistant-ia" prefetch className={path === "/admin/assistant-ia" ? "on" : ""}><Sparkles size={18} /><span>Assistant IA</span>{path === "/admin/assistant-ia" && <i aria-hidden="true" />}</Link>}
+        {(aiEnabled || role === "admin") && <>
+          <Link href="/admin/assistant-ia" prefetch className={path === "/admin/assistant-ia" ? "on" : ""}><Sparkles size={18} /><span>Assistant IA</span>{path === "/admin/assistant-ia" && <i aria-hidden="true" />}</Link>
+          {role === "admin" && <Link href="/admin/assistant-ia/parametres" prefetch className={`admin-nav-sub ${path === "/admin/assistant-ia/parametres" ? "on" : ""}`}><Settings size={16} /><span>Paramètres IA</span>{path === "/admin/assistant-ia/parametres" && <i aria-hidden="true" />}</Link>}
+        </>}
         <div className="admin-nav-label admin-nav-label-secondary">RACCOURCIS</div>
         <Link href="/" prefetch className="admin-nav-utility"><ExternalLink size={17} /><span>Voir le site</span></Link>
         <Link href="/mon-compte" prefetch className="admin-nav-utility"><UserRound size={17} /><span>Mon espace client</span></Link>

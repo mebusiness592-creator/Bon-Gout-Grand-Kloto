@@ -232,12 +232,12 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false 
         {p.description && <div><p className={`pd-desc ${descOpen ? "open" : ""}`}>{p.description}</p>{longDesc && <button type="button" className="pd-more" onClick={() => setDescOpen(!descOpen)}>{descOpen ? "Réduire" : "Lire la suite"}</button>}</div>}
 
         <h2 className="pd-h">Votre commande</h2>
-        {aiEnabled && p.section === "restaurant" && <section className="pdg" style={{ padding: ".75rem" }}>
-          <strong>Besoin d'aide pour choisir ?</strong>
-          <p className="muted" style={{ margin: ".2rem 0 .5rem", fontSize: ".82rem" }}>Écrivez votre demande avec vos mots. L'assistant prépare les choix, puis vous les vérifiez avant de commander.</p>
-          <textarea rows={2} maxLength={300} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Ex. : 2 portions de fufu manioc, sauce arachide et poulet à 1000 FCFA" />
+        {aiEnabled && p.section === "restaurant" && <section className="pdg pd-ai">
+          <strong className="pd-ai-title">Besoin d'aide pour choisir ?</strong>
+          <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
+          <textarea rows={1} maxLength={300} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Ex. : fufu manioc, sauce arachide et poulet…" />
           {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
-          <button type="button" className="btn btn-light" style={{ marginTop: ".3rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
+          <button type="button" className="btn btn-light btn-sm" style={{ marginTop: ".25rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
         </section>}
         {p.section === "restaurant" && !p.composedDishes?.length && (classicModeEnabled ? <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>

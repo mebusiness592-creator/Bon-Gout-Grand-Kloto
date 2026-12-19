@@ -175,7 +175,7 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
 .acc-main img,.acc-main .ph{width:58px;height:58px;border-radius:10px;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--sand)}
 .acc-txt{display:grid;gap:.1rem;min-width:0}.acc-txt small{color:var(--muted);font-size:.78rem}
 .acc-ind{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.8rem;font-weight:800;color:#fff;background:#fff}
-.acc-ind.sq{border-radius:6px}.acc.on .acc-ind{background:var(--flame);border-color:var(--flame)}
+.acc-ind.sq{border-radius:6px}.acc.on .acc-ind,.payopt.on .acc-ind{background:var(--flame);border-color:var(--flame)}
 .acc-amt{padding:0 .8rem .8rem}.acc-amt label{margin-top:.2rem;font-size:.82rem}
 /* notifications avec image + guide */
 .nimg{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none}
@@ -385,3 +385,13 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
 .pwa-install-actions{display:flex;align-items:center;gap:.35rem;flex:none}.pwa-install-close{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 .pwa-install-close:hover{background:var(--sand);color:var(--brown)}
 @media(max-width:600px){.pwa-install{align-items:flex-start;gap:.65rem;padding:.85rem}.pwa-install-icon{width:38px;height:38px}.pwa-install-copy strong{font-size:.88rem}.pwa-install-copy p{font-size:.78rem}.pwa-install-copy small{font-size:.7rem}.pwa-install-actions{gap:.15rem}.pwa-install-actions .btn{padding:.42rem .65rem;font-size:.76rem}}
+
+/* Navigation secondaire de l'assistant IA */
+.adm aside .nav-a a.admin-nav-sub{min-height:36px;padding:.45rem .7rem  .45rem 2.1rem;margin:-.2rem 0 .2rem 1.1rem;border-left:2px solid rgba(255,255,255,.18);border-radius:8px;background:rgba(255,255,255,.045);font-size:.78rem;color:#e7d7c9}
+.adm aside .nav-a a.admin-nav-sub.on{background:rgba(255,255,255,.16);color:#fff}
+/* Module IA client : plus compact et discret */
+.pd .pd-ai{padding:.45rem .55rem!important;border-radius:11px}
+.pd .pd-ai-title{font-size:.86rem}
+.pd .pd-ai-copy{font-size:.74rem!important;margin:.12rem 0 .35rem!important;line-height:1.35}
+.pd .pd-ai textarea{min-height:38px;padding:.45rem .55rem;font-size:.82rem}
+.pd .pd-ai .btn{padding:.42rem .75rem;font-size:.78rem}

@@ -140,14 +140,16 @@ function retryDelayMs(errorText: string) {
   return 60_000;
 }
 
-async function requestModel(model: string, system: string, prompt: string, jsonMode: boolean) {
+type GeminiImageInput = { mimeType: string; data: string };
+
+async function requestModel(model: string, system: string, prompt: string, jsonMode: boolean, images: GeminiImageInput[] = []) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new AiConfigError("Clé GEMINI_API_KEY absente.");
   const response = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: [{ role: "user", parts: [{ text: prompt }, ...images.map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))] }],
       generationConfig: { temperature: 0.15, ...(jsonMode ? { responseMimeType: "application/json" } : {}) },
     }),
   });
@@ -165,7 +167,12 @@ async function requestModel(model: string, system: string, prompt: string, jsonM
 export async function generateText(input: { system: string; prompt: string; preferredModel?: string }) {
   return generate(input, false);
 }
-async function generate(input: { system: string; prompt: string; preferredModel?: string }, jsonMode: boolean, validateJson?: (value: unknown) => boolean) {
+
+export async function generateMultimodalText(input: { system: string; prompt: string; images: GeminiImageInput[]; preferredModel?: string }) {
+  return generate(input, false);
+}
+
+async function generate(input: { system: string; prompt: string; preferredModel?: string; images?: GeminiImageInput[] }, jsonMode: boolean, validateJson?: (value: unknown) => boolean) {
   let candidates: string[];
   try { candidates = await discoverModels(); }
   catch (e) { if (e instanceof AiConfigError || e instanceof AiUnavailableError) throw e; throw new AiUnavailableError(); }
@@ -182,7 +189,7 @@ async function generate(input: { system: string; prompt: string; preferredModel?
     const started = now();
     try {
       attempts += 1;
-      let text = await requestModel(model, input.system, input.prompt, jsonMode);
+      let text = await requestModel(model, input.system, input.prompt, jsonMode, input.images || []);
       if (jsonMode) {
         const isValidJson = (candidate: string) => {
           try { const value = JSON.parse(candidate) as unknown; return !validateJson || validateJson(value); }
@@ -191,7 +198,7 @@ async function generate(input: { system: string; prompt: string; preferredModel?
         if (!isValidJson(text)) {
           if (attempts >= 3) throw new AiUnavailableError("La réponse de Gemini ne respecte pas le format attendu après un nouvel essai.");
           attempts += 1;
-          text = await requestModel(model, input.system, input.prompt, true);
+          text = await requestModel(model, input.system, input.prompt, true, input.images || []);
           if (!isValidJson(text)) throw new AiUnavailableError("La réponse de Gemini ne respecte pas le format attendu après un nouvel essai.");
         }
       }
@@ -222,4 +229,69 @@ export async function generateJson<T>(input: { system: string; prompt: string; s
   const checked = input.schema.safeParse(parsed);
   if (!checked.success) throw new AiUnavailableError("La réponse de l'assistant ne respecte pas la structure attendue. Reformulez votre demande.");
   return checked.data;
+}
+
+
+type SearchCitation = { title: string; url: string };
+
+/** Recherche web + images via l'outil Google Search de l'API Interactions Gemini.
+ * Le HTML de suggestions d'images est renvoyé à l'interface et affiché dans un iframe isolé. */
+export async function generateSearchResponse(input: { prompt: string; images?: GeminiImageInput[] }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new AiConfigError("Clé GEMINI_API_KEY absente.");
+  const model = "gemini-3.1-flash-image";
+  const requestInput = [
+    { type: "text", text: input.prompt },
+    ...(input.images || []).map((image) => ({ type: "image", mime_type: image.mimeType, data: image.data })),
+  ];
+  let response: Response;
+  try {
+    response = await fetch(`${API}/interactions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      cache: "no-store",
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        model,
+        input: requestInput,
+        tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }],
+        response_format: [{ type: "text" }],
+      }),
+    });
+  } catch {
+    throw new AiUnavailableError("La recherche Gemini n'a pas pu être contactée. Réessayez.");
+  }
+  const raw = await response.text();
+  if (!response.ok) {
+    let detail = raw.slice(0, 1600);
+    try { detail = String((JSON.parse(raw) as { error?: { message?: string } }).error?.message || detail); } catch { /* réponse non JSON */ }
+    if (response.status === 401 || response.status === 403) throw new AiConfigError("La clé Gemini ne permet pas d'utiliser la recherche web et images. Vérifiez les accès et le niveau de facturation de votre projet Google AI.");
+    if (response.status === 429) throw new AiQuotaError("Le quota de recherche Gemini est atteint. Réessayez plus tard.");
+    throw new AiUnavailableError(`Recherche Gemini indisponible : ${detail.slice(0, 500)}`);
+  }
+  const data = JSON.parse(raw) as {
+    steps?: { type?: string; result?: { search_suggestions?: string }[]; content?: { type?: string; text?: string; annotations?: { type?: string; title?: string; url?: string }[] }[] }[];
+    output_text?: string;
+  };
+  const texts: string[] = [];
+  const citations: SearchCitation[] = [];
+  const widgets: string[] = [];
+  for (const step of data.steps || []) {
+    if (step.type === "google_search_result") {
+      for (const item of step.result || []) if (typeof item.search_suggestions === "string" && item.search_suggestions.length < 250_000) widgets.push(item.search_suggestions);
+    }
+    if (step.type === "model_output") {
+      for (const block of step.content || []) {
+        if (block.type === "text" && block.text) texts.push(block.text);
+        for (const annotation of block.annotations || []) {
+          if (annotation.type === "url_citation" && annotation.url && /^https?:\/\//i.test(annotation.url)) citations.push({ title: (annotation.title || new URL(annotation.url).hostname).slice(0, 160), url: annotation.url });
+        }
+      }
+    }
+  }
+  const reply = texts.join("\n\n").trim() || (typeof data.output_text === "string" ? data.output_text.trim() : "");
+  if (!reply) throw new AiUnavailableError("Gemini n'a pas renvoyé de résultat de recherche exploitable.");
+  const uniqueCitations = [...new Map(citations.map((item) => [item.url, item])).values()].slice(0, 8);
+  await (await getDb()).collection("ai_state").updateOne({ _id: "models" as never }, { $set: { lastUsedModel: model, lastUsedAt: new Date() } }, { upsert: true });
+  return { reply, imageSearchWidget: widgets[0] || "", citations: uniqueCitations, model };
 }

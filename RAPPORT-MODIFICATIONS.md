@@ -110,3 +110,54 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 - Affichage des variantes sans format sans libellé « Sans format » ni répétition du prix comme s'il s'agissait d'un format, tout en conservant le prix total calculé.
 - Reconnaissance des variables `TMONEY_USSD_TEMPLATE` et `FLOOZ_USSD_TEMPLATE` ainsi que des anciens noms. Affichage de leur état dans Paramètres.
 - Après la validation de commande en USSD, tentative d'ouverture automatique du composeur téléphonique ; le bouton manuel reste disponible en cas de blocage du navigateur.
+
+## Retouches demandées — assistant IA, commandes et paiement
+
+### Assistant IA dans l'administration
+- L'écran Assistant IA est organisé en deux espaces accessibles par deux boutons : « Création de plats » et « Discussion générale ».
+- Les réponses de la discussion générale provoquent maintenant un défilement automatique vers le bas pour afficher le dernier message.
+- Ajout de la saisie vocale en français via la reconnaissance vocale du navigateur : la transcription est insérée dans le champ avant envoi.
+- Ajout de pièces jointes image JPG, PNG et WebP (deux images maximum, 1,4 Mo chacune). Les images sont envoyées à Gemini côté serveur pour analyse visuelle ; elles ne sont pas déposées dans Cloudinary.
+- Ajout d'une option de recherche web et d'images dans la discussion. Elle utilise l'outil Google Search de l'API Gemini Interactions avec les types `web_search` et `image_search`. Les suggestions d'images renvoyées par Google sont présentées dans un cadre isolé dans la conversation, avec les sources web disponibles.
+- Le panneau des paramètres IA est séparé des paramètres généraux du restaurant et accessible depuis le menu Assistant IA > Paramètres IA. Il rassemble les interrupteurs d'activation, la liste des modèles détectés, le modèle préféré, les quotas et le test de connexion.
+- Les paramètres généraux n'écrasent plus les réglages IA lorsqu'on enregistre les autres paramètres.
+
+### Présentation et navigation
+- Le panneau IA sur les pages de plats côté client a été rendu plus compact et discret. Les fonctions et le parcours de commande existants sont conservés.
+- Aucun icône flottant IA n'a été ajouté : cette fonctionnalité reste reportée, conformément à la demande.
+
+### Détails des commandes
+- Le panier et les détails de commande affichent chaque variante avec son prix de base lorsqu'il existe.
+- Les formats ne sont affichés que pour les variantes qui en possèdent, sous la forme « Format : nom » avec le prix correspondant.
+- Les sauces choisies sont présentées dans des cadres distincts. Le prix d'une sauce payante apparaît sur la même ligne que son nom ; les sauces gratuites/incluses sont identifiées sans inventer de prix.
+- La page de confirmation client reprend également cette présentation.
+
+### Paiement USSD
+- Les modèles USSD acceptent les noms de variables d'environnement déjà utilisés, les espaces et les guillemets accidentels autour de la valeur.
+- L'ouverture du composeur est déclenchée par le bouton directement actionné par le client. Les navigateurs bloquent souvent l'ouverture automatique d'un lien `tel:` depuis un effet asynchrone après la réponse réseau ; le bouton manuel est donc conservé comme déclencheur fiable.
+- L'indicateur radio du mode de paiement sélectionné est maintenant rempli visuellement grâce au sélecteur CSS corrigé.
+
+### Fichiers touchés pour cette série
+- `src/app/(site)/commande/[id]/page.tsx`
+- `src/app/admin/assistant-ia/parametres/page.tsx` (nouveau)
+- `src/app/api/admin/ai/chat/route.ts`
+- `src/app/api/admin/ai/settings/route.ts` (nouveau)
+- `src/app/api/admin/settings/route.ts`
+- `src/components/AdminNav.tsx`
+- `src/components/AiSettingsForm.tsx` (nouveau)
+- `src/components/AssistantDishCreator.tsx`
+- `src/components/CartView.tsx`
+- `src/components/CheckoutForm.tsx`
+- `src/components/OrderBlocks.tsx`
+- `src/components/ProductOrder.tsx`
+- `src/components/SettingsForm.tsx`
+- `src/components/UssdPay.tsx`
+- `src/lib/ai/gemini.ts`
+- `src/lib/ussd.ts`
+- `src/app/globals.css`
+
+### Vérifications
+- Transpilation/syntaxe TypeScript et TSX : réussie pour les 16 fichiers modifiés de cette série.
+- Contrôle TypeScript global/build Next.js : non concluant dans cet environnement, car les dépendances du projet ne sont pas installées (`next`, `react`, `mongodb`, `zod` et types associés absents). Le build complet n'a donc pas été déclaré réussi.
+- Recherche web et recherche d'images nécessitent que le projet Google AI associé à `GEMINI_API_KEY` autorise l'API Interactions et l'outil Google Search ; les quotas et conditions Google s'appliquent.
+- Les tests réels du composeur USSD, du microphone, de la recherche Google et de la base MongoDB restent à effectuer après déploiement sur l'environnement du restaurant.
