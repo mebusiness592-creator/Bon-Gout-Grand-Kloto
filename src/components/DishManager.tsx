@@ -28,7 +28,7 @@ function toForm(item?: Product): Form {
   const find = (r: string) => groups.find((g) => g.role === r)?.items || [];
   const hasVariants = find("variant").length > 0 || Boolean(legacy?.items.length);
   const imgs = item ? (item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : []) : [];
-  return {
+  const form: Form = {
     name: item?.name || "", description: item?.description || "", categoryIds: item?.categoryIds?.length ? item.categoryIds : (item?.categoryId ? [item.categoryId] : []),
     priceMin: item && !hasVariants ? String(item.price ?? "") : "", priceMax: item && !hasVariants && item.priceMax ? String(item.priceMax) : "", promoPrice: item && !hasVariants && item.promoPrice ? String(item.promoPrice) : "",
     main: imgs[0] || "", gallery: imgs.slice(1), videos: item?.videos || [],
@@ -42,6 +42,7 @@ function toForm(item?: Product): Form {
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [], portionFormatsEnabled: Boolean(item?.portionFormats?.length), portionFormats: item?.portionFormats || [],
     mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available === true : true, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
   };
+  return item?.draftData ? { ...form, ...(item.draftData as Partial<Form>) } : form;
 }
 
 function Section({ n, title, hint, count, open: o0, force = 0, children }: { n: number; title: string; hint?: string; count?: number; open?: boolean; force?: number; children: React.ReactNode }) {
@@ -166,6 +167,20 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     }
     return "";
   }
+  async function saveDraft() {
+    if (!f || busy) return;
+    setBusy(true); setErr(""); setErrSec(null);
+    const r = await fetch(`/api/admin/plats${editId ? "/" + editId : ""}`, {
+      method: editId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draft: true, name: f.name.trim() || "Brouillon sans nom", draftData: f }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) return fail(d.error || "Impossible d’enregistrer le brouillon.");
+    setF(null); setEditId(null); router.refresh();
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!f) return;
     const bad = check(f); if (bad) return fail(bad, secOf(bad));
@@ -182,7 +197,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
       promoPrice: f.variants.length ? null : num(f.promoPrice),
       images: [f.main, ...f.gallery].filter(Boolean), videos: f.videos, mealTime: f.mealTime || null, dailyPushReference: f.dailyPushReference,
       optionGroups: groups, portionFormats: f.portionFormatsEnabled ? f.portionFormats.filter(x => x.name.trim()) : [], available: f.available, featured: f.featured, homeFeatured: f.homeFeatured,
-      allowMultipleVariants: f.vMulti, requireMandatoryExtra: f.requireMandatoryExtra, composedDishes: f.composedDishes,
+      allowMultipleVariants: f.vMulti, requireMandatoryExtra: f.requireMandatoryExtra, composedDishes: f.composedDishes, draft: false,
     };
     setBusy(true); setErr(""); setErrSec(null);
     const r = await fetch(`/api/admin/plats${editId ? "/" + editId : ""}`, { method: editId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -228,7 +243,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               return (
                 <tr key={it._id}>
                   <td>{productImage(it) ? <img src={productImage(it)} alt="" /> : "—"}</td>
-                  <td><strong>{it.name}</strong>{it.homeFeatured && <span className="dchip" style={{ marginLeft: ".35rem", color: "#a16207" }}>⭐ Vedette accueil</span>}<div className="dchips">{n("variant") > 0 && <span className="dchip">{n("variant")} variante(s)</span>}{n("sauce") > 0 && <span className="dchip">{n("sauce")} sauce(s)</span>}{n("extra") > 0 && <span className="dchip">{n("extra")} accompagnement(s)</span>}{it.composedDishes?.length ? <span className="dchip">{it.composedDishes.length} recette(s) composée(s)</span> : null}</div></td>
+                  <td><strong>{it.name || (it.draft ? "Brouillon sans nom" : "")}</strong>{it.draft && <span className="dchip" style={{ marginLeft: ".35rem", color: "#92400e", background: "#fef3c7", borderColor: "#fcd34d", fontWeight: 800 }}>BROUILLON</span>}{it.homeFeatured && <span className="dchip" style={{ marginLeft: ".35rem", color: "#a16207" }}>⭐ Vedette accueil</span>}<div className="dchips">{n("variant") > 0 && <span className="dchip">{n("variant")} variante(s)</span>}{n("sauce") > 0 && <span className="dchip">{n("sauce")} sauce(s)</span>}{n("extra") > 0 && <span className="dchip">{n("extra")} accompagnement(s)</span>}{it.composedDishes?.length ? <span className="dchip">{it.composedDishes.length} recette(s) composée(s)</span> : null}</div></td>
                   <td>{(it.categoryIds?.length ? it.categoryIds : it.categoryId ? [it.categoryId] : []).map((id) => catName[id]).filter(Boolean).join(", ") || it.category || "—"}</td>
                   <td>{g.some((x) => x.role === "variant" && x.items.length > 0) ? "Selon variante" : priceLabel(it)}</td><td>{it.available ? "Oui" : "Non"}</td>
                   <td><button type="button" className="btn btn-sm btn-light" onClick={() => toggleHomeFeatured(it)} aria-label={it.homeFeatured ? "Retirer des vedettes de l’accueil" : "Mettre en vedette sur l’accueil"} title={it.homeFeatured ? "Retirer de l’accueil" : "Mettre en vedette sur l’accueil"} style={{ minWidth: 38, color: it.homeFeatured ? "#b7791f" : "#777" }}><Star size={17} fill={it.homeFeatured ? "currentColor" : "none"} /></button></td>
@@ -332,6 +347,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
             <div className="dfoot">
               {err && <span style={{ marginRight: "auto", color: "#991b1b", fontSize: ".82rem", fontWeight: 700, maxWidth: "60%", lineHeight: 1.25 }}>⚠️ {err}</span>}
               <button type="button" className="btn btn-light" onClick={() => setF(null)}>Annuler</button>
+              <button type="button" className="btn btn-light" disabled={busy} onClick={saveDraft}>{busy ? "Enregistrement…" : "Enregistrer en brouillon"}</button>
               <button className="btn btn-primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer le plat"}</button>
             </div>
           </form>

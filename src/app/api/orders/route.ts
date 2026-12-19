@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     const pids = [...new Set([...lines.values()].map((l) => l.productId))];
     const ids = pids.map(oid);
     if (ids.some((x) => !x)) return json({ error: "Produit invalide." }, 400);
-    const products = await db.collection("products").find({ _id: { $in: ids as NonNullable<(typeof ids)[number]>[] }, available: true }).toArray();
+    const products = await db.collection("products").find({ _id: { $in: ids as NonNullable<(typeof ids)[number]>[] }, available: true, draft: { $ne: true } }).toArray();
     if (products.length !== pids.length) return json({ error: "Un produit n'est plus disponible. Actualisez votre panier." }, 400);
     const pm = new Map(products.map((p) => [p._id.toString(), p]));
 

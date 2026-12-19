@@ -49,7 +49,7 @@ export async function scheduleDailyPushes(): Promise<{ scheduled: number; skippe
   const state = await settings.findOne({ _id: "daily_push" as never }) as { date?: string; completedSlots?: string[] } | null;
   if (!state || state.date !== today) return { scheduled: 0, skipped: 0, note: "Impossible d'initialiser le suivi des notifications." };
 
-  const all = await db.collection("products").find({ section: "restaurant", available: true }).toArray() as unknown as {
+  const all = await db.collection("products").find({ section: "restaurant", available: true, draft: { $ne: true } }).toArray() as unknown as {
     _id: { toString(): string }; name: string; images?: string[]; imageUrl?: string;
     mealTime?: Slot | null; dailyPushReference?: boolean;
   }[];

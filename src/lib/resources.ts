@@ -16,6 +16,7 @@ const productBase = z.object({
   homeFeatured: z.boolean().optional(),
   images: z.array(url).max(8).optional(),
   available: z.boolean().optional(),
+  draft: z.boolean().optional(),
   featured: z.boolean().optional(),
   format: z.string().trim().max(80).optional(),
   allowMultipleVariants: z.boolean().optional(),

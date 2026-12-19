@@ -14,7 +14,7 @@ export async function getCategory(id: string): Promise<Category | null> {
 }
 export async function getProducts(o: { section?: Section; categoryId?: string; q?: string; limit?: number; featured?: boolean; onlyAvailable?: boolean }): Promise<Product[]> {
   try {
-    const f: Record<string, unknown> = {};
+    const f: Record<string, unknown> = { draft: { $ne: true } };
     if (o.section) f.section = o.section;
     if (o.featured) f.featured = true;
     if (o.onlyAvailable) f.available = true;
@@ -35,7 +35,7 @@ export async function getProducts(o: { section?: Section; categoryId?: string; q
 export async function getHomeFeaturedProducts(): Promise<Product[]> {
   try {
     const all = plain<Product[]>(await (await getDb()).collection("products")
-      .find({ section: "restaurant", available: { $ne: false } })
+      .find({ section: "restaurant", available: { $ne: false }, draft: { $ne: true } })
       .sort({ createdAt: 1, _id: 1 }).toArray());
     if (!all.length) return [];
     const manual = all.filter((p) => p.homeFeatured === true).slice(0, 4);
@@ -52,7 +52,7 @@ export async function getHomeFeaturedProducts(): Promise<Product[]> {
 export async function getProduct(id: string): Promise<Product | null> {
   const _id = oid(id);
   if (!_id) return null;
-  try { const d = await (await getDb()).collection("products").findOne({ _id }); return d ? plain(d) : null; } catch { return null; }
+  try { const d = await (await getDb()).collection("products").findOne({ _id, draft: { $ne: true } }); return d ? plain(d) : null; } catch { return null; }
 }
 export async function getMedia(placement?: string, limit?: number): Promise<MediaItem[]> {
   try {
