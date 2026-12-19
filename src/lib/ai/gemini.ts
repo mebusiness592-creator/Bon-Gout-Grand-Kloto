@@ -215,7 +215,7 @@ async function generate(input: { system: string; prompt: string; preferredModel?
   throw new AiUnavailableError();
 }
 
-export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T>; preferredModel?: string }): Promise<T> {
+export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T, z.ZodTypeDef, any>; preferredModel?: string }): Promise<T> {
   const raw = await generate(input, true, (value) => input.schema.safeParse(value).success);
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new AiUnavailableError("La réponse de l'assistant n'a pas pu être interprétée. Réessayez."); }
