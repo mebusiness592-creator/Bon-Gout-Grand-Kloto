@@ -1,12 +1,15 @@
 import { getDb } from "./db";
 
+export type AiSettings = { enabled: boolean; adminEnabled: boolean; customerEnabled: boolean; preferredModel: string; adminDailyLimit: number; customerDailyLimit: number; globalDailyLimit: number };
 export type Settings = {
+  ai: AiSettings;
   name: string; tagline: string; phone: string; whatsapp: string; whatsappLink: string; email: string; address: string; hours: string;
   deliveryFee: number; freeDeliveryFrom: number; deliveryNote: string;
   allowCod: boolean; allowUssd: boolean; paymentInstructions: string;
   facebook: string; instagram: string; tiktok: string; youtube: string; telegram: string; x: string; linkedin: string; notifyNewOrders: boolean;
 };
 export const defaultSettings: Settings = {
+  ai: { enabled: false, adminEnabled: false, customerEnabled: false, preferredModel: "", adminDailyLimit: 100, customerDailyLimit: 15, globalDailyLimit: 300 },
   name: "BON GOÛT DU GRAND KLOTO", tagline: "Cuisine africaine & européenne, fast-food et produits locaux",
   phone: "", whatsapp: "", whatsappLink: "", email: "", address: "Grand Kloto, Togo", hours: "",
   deliveryFee: 0, freeDeliveryFrom: 0, deliveryNote: "Livraison selon les conditions disponibles dans votre zone.",
@@ -19,7 +22,8 @@ export async function getSettings(): Promise<Settings> {
     const doc = await (await getDb()).collection("settings").findOne({ _id: "main" as never });
     const { _id, ...rest } = (doc || {}) as Record<string, unknown>;
     void _id;
-    return { ...defaultSettings, ...(rest as Partial<Settings>) };
+    const incoming = rest as Partial<Settings>;
+    return { ...defaultSettings, ...incoming, ai: { ...defaultSettings.ai, ...(incoming.ai || {}) } };
   } catch {
     return defaultSettings;
   }

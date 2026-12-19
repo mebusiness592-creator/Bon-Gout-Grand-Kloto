@@ -9,6 +9,7 @@ const schema = z.object({
   address: s(300), hours: s(300), deliveryFee: z.number().int().min(0).max(1_000_000), freeDeliveryFrom: z.number().int().min(0).max(100_000_000),
   deliveryNote: s(300), allowCod: z.boolean(), allowUssd: z.boolean(), paymentInstructions: s(800),
   facebook: s(300), instagram: s(300), tiktok: s(300), youtube: s(300), telegram: s(300), x: s(300), linkedin: s(300), notifyNewOrders: z.boolean(),
+  ai: z.object({ enabled: z.boolean(), adminEnabled: z.boolean(), customerEnabled: z.boolean(), preferredModel: s(120), adminDailyLimit: z.number().int().min(1).max(10000), customerDailyLimit: z.number().int().min(1).max(1000), globalDailyLimit: z.number().int().min(1).max(50000) }),
 });
 export async function PUT(req: NextRequest) {
   const g = await guard(req, ["admin"]);

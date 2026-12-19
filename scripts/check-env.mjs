@@ -37,6 +37,11 @@ for (const op of ["TMoney", "Flooz"]) {
 }
 console.log("  (le format est vérifié ici ; seul un test réel avec TMoney / Flooz confirme que le code est le bon)");
 
+console.log("\n== Assistant IA Gemini ==");
+if (has("GEMINI_API_KEY")) ok("GEMINI_API_KEY (clé serveur configurée)");
+else wa("GEMINI_API_KEY non définie : l'assistant IA restera indisponible tant que la clé n'est pas ajoutée");
+if (has("GEMINI_MODELS")) ok("GEMINI_MODELS (liste préférée facultative)");
+
 console.log("\n== OneSignal (notifications push) ==");
 const app = env.NEXT_PUBLIC_ONESIGNAL_APP_ID || env.ONESIGNAL_APP_ID;
 app ? (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(app) ? ok("App ID (format UUID)") : ko("App ID : doit ressembler à xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")) : wa("NEXT_PUBLIC_ONESIGNAL_APP_ID non défini (push désactivé)");

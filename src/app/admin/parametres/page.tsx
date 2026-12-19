@@ -12,6 +12,7 @@ export default async function Page() {
     ["Notifications push (OneSignal)", pushConfigured() && Boolean(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID)],
     ["Paiement TMoney (code USSD)", Boolean(process.env.USSD_TMoney_TEMPLATE)],
     ["Paiement Flooz (code USSD)", Boolean(process.env.USSD_Flooz_TEMPLATE)],
+    ["Clé API Gemini (assistant IA)", Boolean(process.env.GEMINI_API_KEY)],
   ];
   return (
     <div>

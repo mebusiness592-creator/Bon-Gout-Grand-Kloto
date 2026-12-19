@@ -6,7 +6,7 @@ export type PortionFormat = { id: string; name: string; price: number };
 export type Product = {
   _id: string; name: string; description?: string; price: number; promoPrice?: number | null;
   section: Section; categoryId?: string | null; categoryIds?: string[]; category?: string;
-  images?: string[]; imageUrl?: string; available: boolean; draft?: boolean; draftData?: Record<string, unknown>; featured?: boolean; homeFeatured?: boolean;
+  images?: string[]; imageUrl?: string; available: boolean; draft?: boolean; draftData?: Record<string, unknown>; aiGenerated?: boolean; featured?: boolean; homeFeatured?: boolean;
   format?: string; stock?: number | null; createdAt?: string;
   priceMax?: number | null; portionFormats?: PortionFormat[]; variants?: Variant[]; videos?: string[];
   optionGroups?: OptionGroup[]; composedDishes?: ComposedDish[]; allowMultipleVariants?: boolean; requireMandatoryExtra?: boolean; mealTime?: "matin" | "midi" | "soir" | null; dailyPushReference?: boolean;

@@ -9,7 +9,7 @@ import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricin
 
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
 
-export function ProductOrder({ p }: { p: Product }) {
+export function ProductOrder({ p, aiEnabled = false }: { p: Product; aiEnabled?: boolean }) {
   const { add } = useCart();
   const rank = (g: OptionGroup) => (g.role === "variant" ? 0 : g.role === "sauce" ? 1 : g.role === "extra" ? 2 : 3);
   const groups = [...groupsOf(p)].map((g) => g.role === "variant" ? { ...g, multiple: p.allowMultipleVariants !== false } : g).sort((a, b) => rank(a) - rank(b));
@@ -29,7 +29,28 @@ export function ProductOrder({ p }: { p: Product }) {
   const [descOpen, setDescOpen] = useState(false);
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
   const [flash, setFlash] = useState<string | null>(null);
+  const [aiText, setAiText] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiMessage, setAiMessage] = useState("");
+  const [guidedMode, setGuidedMode] = useState(false);
+  const [guidedStep, setGuidedStep] = useState(0);
   const out = !p.available || (typeof p.stock === "number" && p.stock <= 0);
+  const guidedSteps = [
+    ...(range ? [{ id: "dish", label: "Prix du plat" }] : []),
+    ...groups.map((g) => ({ id: `group:${g.id}`, label: g.label })),
+    ...(!hasVariants && (p.portionFormats?.length || 0) > 0 ? [{ id: "portions", label: "Format de portion" }] : []),
+    { id: "quantity", label: "Quantité" }, { id: "summary", label: "Récapitulatif" },
+  ];
+  const currentStep = guidedSteps[Math.min(guidedStep, guidedSteps.length - 1)];
+  const guidedLast = guidedStep >= guidedSteps.length - 1;
+  const visibleGroups = guidedMode && currentStep?.id.startsWith("group:") ? groups.filter((g) => currentStep.id === `group:${g.id}`) : guidedMode ? [] : groups;
+  const guidedHint = currentStep?.id === "dish" ? "Indiquez le montant que vous souhaitez payer dans l'intervalle proposé."
+    : currentStep?.id === "portions" ? "Sélectionnez un ou plusieurs formats de portion."
+    : currentStep?.id === "quantity" ? "Indiquez combien de fois vous souhaitez commander ce plat."
+    : currentStep?.id === "summary" ? "Vérifiez vos choix et le montant estimé avant l'ajout au panier."
+    : currentStep?.id.startsWith("group:") ? "Choisissez les éléments souhaités, puis passez à l'étape suivante."
+    : "Suivez les étapes pour composer votre plat.";
 
   const amountOf = (it: OptionItem, text: string) => { const k = itemKind(it); return k === "none" ? 0 : k === "fixed" ? (it.priceMin as number) : Number(text); };
   // Avec plusieurs variantes, le prix de chaque variante sélectionnée s'additionne.
@@ -79,6 +100,43 @@ export function ProductOrder({ p }: { p: Product }) {
     setMsg(m); setFlash(id || null);
     setTimeout(() => document.getElementById(id ? `grp-${id}` : "pd-msg")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
     setTimeout(() => setFlash(null), 2600);
+  }
+
+  async function askAi() {
+    if (!aiEnabled || !aiText.trim() || aiBusy) return;
+    setAiBusy(true); setAiError(""); setAiMessage("");
+    const r = await fetch("/api/ai/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: p._id, text: aiText.trim() }) });
+    const d = await r.json().catch(() => ({}));
+    setAiBusy(false);
+    if (!r.ok) { setAiError(d.error || "Aide IA momentanément indisponible. Vous pouvez continuer manuellement."); return; }
+    if (d.composedDishId) {
+      setOrderMode("ready"); setPresetId(d.composedDishId);
+    } else {
+      setOrderMode("custom");
+      const next: Sel = {};
+      for (const o of d.options || []) {
+        const g = groups.find((x) => x.id === o.groupId);
+        const it = g?.items.find((x) => x.id === o.itemId);
+        if (!g || !it) continue;
+        next[o.groupId] = { ...(next[o.groupId] || {}), [o.itemId]: String(o.amount ?? it.priceMin ?? "") };
+      }
+      setSel(next);
+      const selectedVariantsForFormats = (d.options || []).filter((o: { groupId: string; itemId: string }) => groups.find((g) => g.id === o.groupId)?.role === "variant");
+      if (selectedVariantsForFormats.length) {
+        const byVariant: Record<string, string[]> = {};
+        for (const v of selectedVariantsForFormats) {
+          const it = groups.find((g) => g.id === v.groupId)?.items.find((x) => x.id === v.itemId);
+          const ids = (d.portionFormatIds || []).filter((id: string) => it?.portionFormats?.some((f) => f.id === id));
+          if (ids.length) byVariant[v.itemId] = ids;
+        }
+        setSelectedVariantFormats(byVariant);
+      } else setSelectedPortionFormatIds(d.portionFormatIds || []);
+      setAmount(typeof d.unitPrice === "number" ? String(d.unitPrice) : String(p.price));
+    }
+    setQty(Math.min(30, Math.max(1, Number(d.quantity) || 1)));
+    const pending = Array.isArray(d.needsManual) ? d.needsManual.filter((v: unknown) => typeof v === "string") : [];
+    setAiMessage(pending.length ? `Vos choix ont été préremplis. À compléter : ${pending.join(" · ")}` : "Vos choix ont été préremplis. Vérifiez-les avant de les ajouter au panier.");
+    if (guidedMode) setGuidedStep(0);
   }
 
   function click() {
@@ -174,6 +232,23 @@ export function ProductOrder({ p }: { p: Product }) {
         {p.description && <div><p className={`pd-desc ${descOpen ? "open" : ""}`}>{p.description}</p>{longDesc && <button type="button" className="pd-more" onClick={() => setDescOpen(!descOpen)}>{descOpen ? "Réduire" : "Lire la suite"}</button>}</div>}
 
         <h2 className="pd-h">Votre commande</h2>
+        {aiEnabled && p.section === "restaurant" && <section className="pdg" style={{ padding: ".75rem" }}>
+          <strong>Besoin d'aide pour choisir ?</strong>
+          <p className="muted" style={{ margin: ".2rem 0 .5rem", fontSize: ".82rem" }}>Écrivez votre demande avec vos mots. L'assistant prépare les choix, puis vous les vérifiez avant de commander.</p>
+          <textarea rows={2} maxLength={300} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Ex. : 2 portions de fufu manioc, sauce arachide et poulet à 1000 FCFA" />
+          {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
+          <button type="button" className="btn btn-light" style={{ marginTop: ".45rem" }} disabled={aiBusy || !aiText.trim()} onClick={askAi}>{aiBusy ? "Préparation…" : "Préremplir mes choix avec l'IA"}</button>
+        </section>}
+        {p.section === "restaurant" && !p.composedDishes?.length && <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
+          <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>
+          <button type="button" className={guidedMode ? "on" : ""} onClick={() => { setGuidedMode(true); setGuidedStep(0); }}>Je suis guidé</button>
+        </div>}
+        {guidedMode && !p.composedDishes?.length && <section className="pdg" style={{ padding: ".65rem .8rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: ".5rem", alignItems: "center" }}><strong>Étape {Math.min(guidedStep + 1, guidedSteps.length)} / {guidedSteps.length}</strong><span className="muted" style={{ fontSize: ".78rem" }}>{currentStep?.label}</span></div>
+          <p className="muted" style={{ margin: ".3rem 0 0", fontSize: ".8rem" }}>{guidedHint}</p>
+          <div style={{ height: 5, background: "var(--sand)", borderRadius: 99, overflow: "hidden", marginTop: ".45rem" }}><div style={{ height: "100%", width: `${((guidedStep + 1) / guidedSteps.length) * 100}%`, background: "var(--flame)" }} /></div>
+          <div style={{ display: "flex", gap: ".5rem", marginTop: ".65rem" }}><button type="button" className="btn btn-light btn-sm" disabled={guidedStep === 0} onClick={() => setGuidedStep((v) => Math.max(0, v - 1))}>Retour à l'étape précédente</button></div>
+        </section>}
         {p.composedDishes?.length ? <div className="pd-mode">
           <button type="button" className={orderMode === "ready" ? "on" : ""} onClick={() => setOrderMode("ready")}>Plats déjà composés</button>
           <button type="button" className={orderMode === "custom" ? "on" : ""} onClick={() => setOrderMode("custom")}>Composer mon plat</button>
@@ -191,10 +266,10 @@ export function ProductOrder({ p }: { p: Product }) {
           {media[0] && !/\.(mp4|webm|mov)(\?.*)?$/i.test(media[0]) ? <img src={media[0]} alt="" /> : <span className="ph">🍽️</span>}
           <span><strong>✓ {p.name}</strong><small>Sélectionné automatiquement — choisissez la quantité en bas</small></span>
         </div>
-        {range && <div id="grp-dish" className={`pdg ${flash === "dish" ? "flash" : ""}`} style={{ padding: ".7rem .85rem" }}><label htmlFor="amt" style={{ marginTop: 0 }}>Montant souhaité pour le plat (FCFA) — entre {fcfa(p.price)} et {fcfa(p.priceMax as number)}</label>
+        {range && (!guidedMode || currentStep?.id === "dish") && <div id="grp-dish" className={`pdg ${flash === "dish" ? "flash" : ""}`} style={{ padding: ".7rem .85rem" }}><label htmlFor="amt" style={{ marginTop: 0 }}>Montant souhaité pour le plat (FCFA) — entre {fcfa(p.price)} et {fcfa(p.priceMax as number)}</label>
           <input id="amt" type="number" inputMode="numeric" min={p.price} max={p.priceMax as number} step={50} value={amount} onChange={(e) => setAmount(e.target.value)} /></div>}
 
-        {groups.map((g, gi) => {
+        {visibleGroups.map((g, gi) => {
           const n = Object.keys(sel[g.id] || {}).length;
           return (
             <section key={g.id} id={`grp-${g.id}`} className={`pdg ${flash === g.id ? "flash" : ""}`}>
@@ -239,7 +314,7 @@ export function ProductOrder({ p }: { p: Product }) {
               </div>
             </section>);
         })}
-        {availablePortionFormats.length > 0 && <section className="pdg pd-portions-panel">
+        {availablePortionFormats.length > 0 && (!guidedMode || currentStep?.id === "portions") && <section className="pdg pd-portions-panel">
           <div className="pdg-h" style={{ padding: 0, border: 0, background: "transparent" }}>
             <span className="pdg-t"><strong>Choisissez votre format de portion</strong><small>Sélectionnez un ou plusieurs formats. Le prix de chaque format s’ajoute au total.</small></span>
           </div>
@@ -254,6 +329,8 @@ export function ProductOrder({ p }: { p: Product }) {
             })}
           </div>
         </section>}
+        {guidedMode && currentStep?.id === "quantity" && <section className="pdg" style={{ padding: ".8rem" }}><strong>Choisissez la quantité souhaitée</strong><p className="muted" style={{ margin: ".25rem 0 0" }}>La quantité se règle dans la barre de commande en bas de l'écran.</p></section>}
+        {guidedMode && currentStep?.id === "summary" && <section className="pdg" style={{ padding: ".8rem" }}><strong>Vérifiez votre sélection</strong><p style={{ margin: ".35rem 0" }}>{groups.flatMap((g) => g.items.filter((it) => sel[g.id]?.[it.id] !== undefined).map((it) => `${g.label} : ${it.label}`)).join(" · ") || "Aucune option sélectionnée"}</p><p className="muted" style={{ margin: 0 }}>Quantité : {qty} · Total estimé : {fcfa(unit * qty)}</p></section>}
         {msg && <div id="pd-msg" className="err" role="alert" style={{ margin: 0 }}>{msg}</div>}
         </> : null}
       </div>
@@ -263,7 +340,7 @@ export function ProductOrder({ p }: { p: Product }) {
           <>
             <div className="pd-tot"><small>{formatSelectionIncomplete ? "Choisissez les formats pour calculer le total" : `Total (${qty} × ${fcfa(unit)})`}</small><strong>{formatSelectionIncomplete ? "À calculer" : fcfa(unit * qty)}</strong></div>
             <div className="pd-quantity"><label htmlFor="pd-qty">Quantité générale</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
-            <button type="button" className="btn btn-primary" onClick={click} disabled={!totalReady}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> Ajouter au panier</>}</button>
+            <button type="button" className="btn btn-primary" onClick={() => guidedMode && !guidedLast ? setGuidedStep((v) => Math.min(guidedSteps.length - 1, v + 1)) : click()} disabled={!guidedMode && !totalReady}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> {guidedMode && !guidedLast ? "Continuer" : "Ajouter au panier"}</>}</button>
           </>)}
       </div>
     </div>

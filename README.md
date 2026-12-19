@@ -100,3 +100,14 @@ Admin > Guide de commande : titre, introduction, vidéo et étapes. Sur l'accuei
 - Les notifications sont envoyées à **tous les abonnés** ; le site ne propose pas de les désactiver (un utilisateur peut toujours les bloquer dans les réglages de son téléphone/navigateur). Un utilisateur doit avoir accepté les notifications (bouton « Activer les notifications » dans Mon compte).
 - Fonctionnement : la tâche de minuit programme les envois restants du jour chez OneSignal. Chaque créneau confirmé est enregistré séparément ; un échec partiel ne marque plus toute la journée comme terminée. Les appels sont exécutés en parallèle et leurs erreurs sont visibles dans les journaux Vercel. Nécessite `ONESIGNAL_REST_API_KEY`, `NEXT_PUBLIC_ONESIGNAL_APP_ID`, `NEXT_PUBLIC_SITE_URL` et `CRON_SECRET`.
 - Les notifications de commande (admin et clients) portent aussi l'image du plat concerné.
+
+
+## Assistant IA Gemini (optionnel)
+
+- L'assistant utilise l'API REST Gemini uniquement côté serveur. Ajouter `GEMINI_API_KEY` dans `.env.local` en développement et dans les variables d'environnement Vercel en production. Ne jamais utiliser de variable `NEXT_PUBLIC_` pour cette clé et ne jamais la committer.
+- `GEMINI_MODELS` est facultatif : liste de noms de modèles séparés par des virgules, dans l'ordre de préférence. Si la variable est vide, le serveur découvre automatiquement les modèles texte compatibles avec `generateContent`.
+- Dans Administration > Paramètres, activer l'interrupteur général puis séparément l'IA d'administration et/ou l'IA des clients. Tous sont désactivés par défaut.
+- Administration > Assistant IA permet de coller une description de menu, de vérifier les plats détectés et les informations manquantes, puis de créer des brouillons à compléter (images et vidéos ajoutées manuellement).
+- Sur les fiches des plats du restaurant, si l'IA client est activée, le client peut écrire une demande en langage naturel pour préremplir les choix. Il doit vérifier et confirmer lui-même ; la route de commande existante recalcule toujours les prix. Le mode « Je suis guidé » fonctionne sans Gemini.
+- Les quotas par défaut sont de 100 appels admin/jour, 15 appels/client/jour et 300 appels globaux/jour. Ils sont modifiables dans les paramètres. Les erreurs et quotas Gemini ne bloquent pas les parcours classiques.
+- Après configuration : `npm run check:env`, puis tester « Tester la connexion » dans Administration > Assistant IA.

@@ -75,3 +75,29 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 - Transpilation syntaxique des 114 fichiers TypeScript/TSX : réussie, aucune erreur de syntaxe détectée.
 - Vérification TypeScript complète et build Next.js : non exécutables dans cet environnement, car les dépendances du projet ne sont pas installées. L'installation des dépendances a expiré avant de se terminer.
 - Tests réels avec MongoDB, navigateur, commandes et paiement : à effectuer dans l'environnement configuré du restaurant.
+
+## Intégration de l'assistant IA Gemini (nouvelle évolution)
+
+### Fonctions ajoutées
+- Module serveur central `src/lib/ai/gemini.ts` : découverte automatique des modèles `generateContent`, tri des modèles texte, modèle préféré facultatif, cache de la liste, bascule jusqu'à trois tentatives, pause des modèles en erreur et état de santé conservé dans MongoDB.
+- Paramètres IA : interrupteur général, activation séparée de l'IA d'administration et de l'IA client, modèle préféré facultatif et quotas quotidiens configurables. Tous les interrupteurs sont désactivés par défaut.
+- Administration > Assistant IA : analyse d'un texte libre de 6 000 caractères maximum, extraction de plusieurs plats selon les champs visibles du formulaire, récapitulatif, questions limitées, signalement des informations manquantes et création de brouillons. Les images et vidéos restent ajoutées manuellement.
+- Fiche client du plat : aide facultative en langage naturel qui préremplit les choix existants. Le client vérifie et ajoute lui-même au panier. Les prix, options et montants sont revérifiés par le serveur de commande.
+- Mode client « Je suis guidé » : étapes avec retour, progression, choix et récapitulatif ; il fonctionne sans Gemini.
+- Les brouillons restent exclus du catalogue public et des commandes. La publication passe toujours par la validation existante du formulaire et du serveur.
+
+### Sécurité et limites
+- Clé Gemini lue uniquement dans `GEMINI_API_KEY` côté serveur ; elle n'est pas incluse dans le projet.
+- Aucun nom, téléphone, e-mail, adresse ou position client n'est ajouté au contexte envoyé à Gemini ; les textes contenant des coordonnées détectables sont refusés.
+- Les routes vérifient les interrupteurs côté serveur. Les appels sont limités par jour : 100 admin, 15 par client/IP, 300 global par défaut.
+- En cas d'indisponibilité, les fonctions IA affichent une erreur propre et les parcours classiques restent utilisables.
+
+### Configuration
+1. Ajouter `GEMINI_API_KEY` dans les variables d'environnement Vercel (et `.env.local` en local). Ne pas utiliser de préfixe `NEXT_PUBLIC_`.
+2. Facultatif : définir `GEMINI_MODELS` comme liste de modèles séparés par des virgules.
+3. Dans Administration > Paramètres, activer l'interrupteur général puis les fonctions IA souhaitées.
+4. Tester la connexion dans Administration > Assistant IA.
+
+### Vérification
+- Transpilation/syntaxe des 120 fichiers TypeScript/TSX du projet vérifiée.
+- Le build de production n'a pas pu être exécuté dans l'environnement de travail : l'installation des dépendances a expiré. Il devra être vérifié après installation des dépendances (`npm install`, puis `npm run build`).

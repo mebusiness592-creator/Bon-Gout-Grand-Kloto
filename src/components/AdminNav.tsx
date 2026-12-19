@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Menu, X, LayoutDashboard, ClipboardList, Utensils, Tags, Package, Users, Truck, CreditCard, Images, BookOpen, Bell, Shield, Settings, ExternalLink, UserRound, LogOut } from "lucide-react";
+import { Menu, X, LayoutDashboard, ClipboardList, Utensils, Tags, Package, Users, Truck, CreditCard, Images, BookOpen, Bell, Shield, Settings, Sparkles, ExternalLink, UserRound, LogOut } from "lucide-react";
 
 const items = [
   ["/admin", "Dashboard", false, LayoutDashboard], ["/admin/commandes", "Commandes", false, ClipboardList], ["/admin/plats", "Restaurant", false, Utensils],
@@ -10,7 +10,7 @@ const items = [
   ["/admin/livraisons", "Livraisons", false, Truck], ["/admin/paiements", "Paiements", false, CreditCard], ["/admin/galerie", "Galerie", false, Images],
   ["/admin/guide", "Guide de commande", false, BookOpen], ["/admin/notifications", "Notifications", false, Bell], ["/admin/utilisateurs", "Utilisateurs & rôles", true, Shield], ["/admin/parametres", "Paramètres", true, Settings],
 ] as const;
-export function AdminNav({ role, unread }: { role: string; unread: number }) {
+export function AdminNav({ role, unread, aiEnabled = false }: { role: string; unread: number; aiEnabled?: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -23,6 +23,7 @@ export function AdminNav({ role, unread }: { role: string; unread: number }) {
         {items.filter(([, , a]) => !a || role === "admin").map(([h, l, , Icon]) => (
           <Link key={h} href={h} prefetch className={path === h ? "on" : ""}><Icon size={18} /><span>{l}{h === "/admin/notifications" && unread > 0 ? ` (${unread})` : ""}</span>{path === h && <i aria-hidden="true" />}</Link>
         ))}
+        {aiEnabled && <Link href="/admin/assistant-ia" prefetch className={path === "/admin/assistant-ia" ? "on" : ""}><Sparkles size={18} /><span>Assistant IA</span>{path === "/admin/assistant-ia" && <i aria-hidden="true" />}</Link>}
         <div className="admin-nav-label admin-nav-label-secondary">RACCOURCIS</div>
         <Link href="/" prefetch className="admin-nav-utility"><ExternalLink size={17} /><span>Voir le site</span></Link>
         <Link href="/mon-compte" prefetch className="admin-nav-utility"><UserRound size={17} /><span>Mon espace client</span></Link>
