@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Lock, LogOut, Package, ShieldCheck, User } from "lucide-react";
+import { Bell, Bot, Lock, LogOut, Package, ShieldCheck, User } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { ImageUploader } from "./ImageUploader";
 import { PasswordInput } from "./PasswordInput";
@@ -16,7 +16,7 @@ type U = { firstName: string; lastName: string; email: string; phone: string; ad
 type Tab = "orders" | "profile" | "security" | "notifications";
 const H = { "Content-Type": "application/json" };
 
-export function AccountDashboard({ user, orders, notes, unread }: { user: U; orders: Order[]; notes: Notif[]; unread: number }) {
+export function AccountDashboard({ user, orders, notes, unread, aiEnabled = false }: { user: U; orders: Order[]; notes: Notif[]; unread: number; aiEnabled?: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("orders");
   const [f, setF] = useState({ firstName: user.firstName, lastName: user.lastName, phone: user.phone, address: user.address, city: user.city });
@@ -48,6 +48,7 @@ export function AccountDashboard({ user, orders, notes, unread }: { user: U; ord
         <div className="account-menu-heading">Mon espace</div>
         <div className="acc-menu" style={{ marginTop: ".8rem" }}>
           {tabs.map(({ key, label, description, icon }) => <button key={key} className={tab === key ? "on" : ""} aria-current={tab === key ? "page" : undefined} onClick={() => { setTab(key); setMsg(""); setErr(""); }}><span className="account-menu-icon">{icon}</span><span className="account-menu-copy"><strong>{label}</strong><small>{description}</small></span><span className="account-menu-arrow" aria-hidden="true">›</span></button>)}
+          {aiEnabled && <Link href="/assistant" className="account-admin-link"><span className="account-menu-icon"><Bot size={19} /></span><span className="account-menu-copy"><strong>Assistant IA</strong><small>Découvrir le restaurant</small></span><span className="account-menu-arrow" aria-hidden="true">›</span></Link>}
           {user.role !== "customer" && <Link href="/admin" className="account-admin-link"><span className="account-menu-icon"><ShieldCheck size={19} /></span><span className="account-menu-copy"><strong>Administration</strong><small>Gérer le restaurant</small></span><span className="account-menu-arrow" aria-hidden="true">›</span></Link>}
           <button className="account-logout" onClick={logout}><span className="account-menu-icon"><LogOut size={19} /></span><span className="account-menu-copy"><strong>Déconnexion</strong><small>Quitter mon espace</small></span></button>
         </div>

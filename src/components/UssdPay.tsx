@@ -15,7 +15,8 @@ export function UssdPay({ id, token, codes, operator, instructions, status, refe
     const r = await fetch(`/api/orders/${id}/declare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, operator: op }) });
     if (r.ok) setSt("awaiting_verification"); else setErr((await r.json().catch(() => ({}))).error || "Action impossible.");
   }
-  async function copy() { try { await navigator.clipboard.writeText(code || ""); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* ignoré */ } }
+  async function copy() { try { await navigator.clipboard.writeText(code || ""); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { setErr("Copie automatique impossible. Sélectionnez le code affiché et copiez-le manuellement."); } }
+  function openDialer() { if (!code) return; window.location.href = `tel:${code.replace(/#/g, "%23")}`; }
   return (
     <div className="panel" style={{ marginTop: "1rem" }}>
       <h3>Paiement mobile money</h3>
@@ -29,10 +30,10 @@ export function UssdPay({ id, token, codes, operator, instructions, status, refe
           <>
             <p style={{ margin: ".3rem 0" }}>Code prérempli : <strong style={{ fontSize: "1.2rem" }}>{code}</strong></p>
             <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
-              <a className="btn btn-gold" href={`tel:${code.replace(/#/g, "%23")}`}><Phone size={16} /> Ouvrir le composeur avec le code</a>
+              <a className="btn btn-gold" href={`tel:${code.replace(/#/g, "%23")}`} onClick={(event) => { event.preventDefault(); openDialer(); }}><Phone size={16} /> Ouvrir le composeur avec le code</a>
               <button type="button" className="btn btn-light" onClick={copy}><Copy size={16} /> {copied ? "Copié !" : "Copier le code"}</button>
             </div>
-            <p className="muted" style={{ fontSize: ".8rem" }}>Appuyez sur « Ouvrir le composeur » depuis votre téléphone, puis lancez le code et validez avec votre code secret. Les navigateurs peuvent bloquer l'ouverture automatique ; ce bouton déclenche la demande directement. Si votre appareil ne l'ouvre pas, copiez le code et composez-le manuellement.</p>
+            <p className="muted" style={{ fontSize: ".8rem" }}>Sur téléphone, appuyez sur « Ouvrir le composeur ». Si le navigateur ou l’appareil ne lance pas le composeur, le code ci-dessus reste disponible : copiez-le ou saisissez-le manuellement dans l’application Téléphone. Sur ordinateur, utilisez directement votre téléphone.</p>
           </>
         ) : <div className="err">Le code {op} n&apos;est pas encore configuré. Choisissez l&apos;autre opérateur ou contactez le restaurant.</div>}
         {err && <div className="err">{err}</div>}

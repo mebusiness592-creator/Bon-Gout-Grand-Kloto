@@ -1,6 +1,7 @@
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { MobileTabBar } from "@/components/MobileTabBar";
+import { SiteAssistant } from "@/components/SiteAssistant";
 import { OneSignalInit } from "@/components/OneSignalInit";
 import { getCurrentUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
@@ -32,6 +33,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       <main className="site-main">{children}</main>
       <SiteFooter s={s} />
       <MobileTabBar unread={unread} accountHref={user ? "/mon-compte" : "/connexion"} />
+      {s.ai.enabled && s.ai.customerEnabled && <SiteAssistant />}
     </>
   );
 }

@@ -2,14 +2,14 @@
  * pour rester compatibles avec les variables déjà créées et celles proposées récemment. */
 export function getUssdTemplate(operator: string | undefined): string | null {
   const candidates = operator === "TMoney"
-    ? [process.env.TMONEY_USSD_TEMPLATE, process.env.USSD_TMoney_TEMPLATE, process.env.USSD_TMONEY_TEMPLATE]
+    ? [process.env.TMONEY_USSD_TEMPLATE, process.env.USSD_TMoney_TEMPLATE, process.env.USSD_TMONEY_TEMPLATE, "*145*1*1*1*{amount}*92427368*2#"]
     : operator === "Flooz"
-      ? [process.env.FLOOZ_USSD_TEMPLATE, process.env.USSD_Flooz_TEMPLATE, process.env.USSD_FLOOZ_TEMPLATE]
+      ? [process.env.FLOOZ_USSD_TEMPLATE, process.env.USSD_Flooz_TEMPLATE, process.env.USSD_FLOOZ_TEMPLATE, "*155*1*1*78098823*78098823*{amount}*2#"]
       : [];
   for (const candidate of candidates) {
     if (!candidate) continue;
     const cleaned = candidate.trim().replace(/^(["'])(.*)\1$/, "$2").replace(/\s+/g, "");
-    if (cleaned) return cleaned;
+    if (cleaned && /^\*[0-9*{}a-zA-Z]+#$/.test(cleaned) && !/\{(?!amount\}|phone\})/.test(cleaned)) return cleaned;
   }
   return null;
 }
