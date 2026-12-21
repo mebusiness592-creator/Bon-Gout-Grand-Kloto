@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
@@ -9,6 +9,8 @@ export function GuideAdmin({ initial }: { initial: Guide }) {
   const router = useRouter();
   const [g, setG] = useState<Guide>(initial);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (msg || err) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [msg, err]);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(""); setErr("");
     const r = await fetch("/api/admin/guide", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...g, steps: g.steps.filter((s) => s.title.trim()) }) });
@@ -21,7 +23,7 @@ export function GuideAdmin({ initial }: { initial: Guide }) {
     <form className="panel" onSubmit={save} style={{ maxWidth: 760 }}>
       <h1 style={{ fontSize: "1.7rem" }}>Guide de commande</h1>
       <p className="muted">Expliquez aux clients comment commander. Sur l&apos;accueil, un bouton « Comment commander ? » ouvre ce guide en fenêtre agrandie (vidéo + étapes).</p>
-      {msg && <div className="okmsg">{msg}</div>}{err && <div className="err">{err}</div>}
+      {(msg || err) && <div ref={noticeRef}>{msg && <div className="okmsg" role="status">{msg}</div>}{err && <div className="err" role="alert">{err}</div>}</div>}
       <label>Titre</label><input value={g.title} maxLength={100} onChange={(e) => setG({ ...g, title: e.target.value })} required />
       <label>Introduction (facultatif)</label><textarea rows={2} maxLength={600} value={g.intro} onChange={(e) => setG({ ...g, intro: e.target.value })} />
       <label>Vidéo du guide (facultatif)</label>

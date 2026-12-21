@@ -32,9 +32,13 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const chatNoticeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight; }, [chatMessages, chatBusy, workspace]);
   useEffect(() => () => { recognitionRef.current?.stop(); }, []);
+  useEffect(() => { if (error || message) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error, message]);
+  useEffect(() => { if (chatError) chatNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [chatError]);
 
   async function analyze() {
     setBusy(true); setError(""); setMessage("");
@@ -137,7 +141,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         </div>)}
         {chatBusy && <p className="muted">Gemini prépare sa réponse…</p>}
       </div>
-      {chatError && <div className="err" role="alert">{chatError}</div>}
+      {chatError && <div ref={chatNoticeRef} className="err" role="alert">{chatError}</div>}
       <form onSubmit={sendChat} style={{ display: "grid", gap: ".55rem", marginTop: ".75rem" }}>
         <label htmlFor="gemini-chat-input">Votre message</label>
         <textarea id="gemini-chat-input" rows={3} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Écrivez librement à Gemini…" />
@@ -157,7 +161,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Créer des plats avec Gemini</h2>
         <p className="muted">Décrivez un ou plusieurs plats. L'assistant répartit les informations dans les champs du formulaire actuel. Il n'invente aucun prix, aucune option et aucune spécialité.</p>
-        {error && <div className="err" role="alert">{error}</div>}{message && <div className="okmsg">{message}</div>}
+        {(error || message) && <div ref={noticeRef}>{error && <div className="err" role="alert">{error}</div>}{message && <div className="okmsg" role="status">{message}</div>}</div>}
         <label htmlFor="ai-dish-text">Texte du menu ou description des plats</label>
         <textarea id="ai-dish-text" rows={9} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Ex. : Fufu igname et manioc, prix de 1 000 à 3 000 FCFA. Sauces arachide et tomate gratuites. Poulet en supplément de 500 à 1 500 FCFA…" />
         <small className="muted">Vous pouvez décrire plusieurs plats dans un même message. Les informations manquantes seront signalées, sans inventer de prix ni d’options.</small>

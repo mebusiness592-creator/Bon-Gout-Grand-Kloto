@@ -80,11 +80,13 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const [listening, setListening] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const speechRef = useRef<SpeechLike | null>(null);
   const [floatPosition, setFloatPosition] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const draggedRef = useRef(false);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, busy, open]);
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error]);
   useEffect(() => () => speechRef.current?.stop(), []);
   useEffect(() => {
     if (fullPage) return;
@@ -139,7 +141,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "L'assistant est momentanément indisponible.");
       setMessages((old) => [...old, { role: "assistant", content: String(d.reply || "Je n'ai pas de réponse pour le moment."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}) }]);
       if (d.action === "prepare_order" && typeof d.productId === "string" && d.section === "restaurant") {
-        router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(content.slice(0, 12000))}`);
+        router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(content.slice(0, 1600))}`);
       }
     } catch (err) { setError(err instanceof Error ? err.message : "Connexion impossible. Réessayez."); }
     finally { setBusy(false); }
@@ -153,7 +155,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
       {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}</article>)}
       {busy && <p className="muted">Je prépare ma réponse…</p>}
     </div>
-    {error && <div className="err" role="alert">{error}</div>}
+    {error && <div ref={errorRef} className="err" role="alert">{error}</div>}
     <form className="site-ai-compose" onSubmit={send}>
       {images.length > 0 && <div className="site-ai-images">{images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div>}
       <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} placeholder="Écrivez votre question…" aria-label="Votre question" />

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fcfa, fdate } from "@/lib/pricing";
 import { DELIVERY_STATUS, ORDER_STATUS, PAYMENT_STATUS, SECTION_LABEL } from "@/lib/labels";
@@ -16,6 +16,8 @@ export function OrdersManager({ orders, mode, canDelete = false }: { orders: Ord
   const [sel, setSel] = useState<string | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [note, setNote] = useState(""); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (msg) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [msg]);
 
   const list = orders.filter((o) => {
     if (mode === "deliveries" && (["delivered", "cancelled"].includes(o.status) || o.deliveryStatus === "delivered")) return false;
@@ -91,7 +93,7 @@ export function OrdersManager({ orders, mode, canDelete = false }: { orders: Ord
                 <a className="btn btn-light btn-sm" target="_blank" rel="noopener noreferrer" href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}#map=17/${loc.latitude}/${loc.longitude}`}>Voir sur OpenStreetMap</a></p></>}
             {loc && mode === "orders" && <p>📍 GPS : {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)} — <a target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps?q=${loc.latitude},${loc.longitude}`}>carte</a></p>}
             {!loc && mode === "deliveries" && <p className="muted">Pas de position GPS : utiliser l&apos;adresse saisie.</p>}
-            {msg && <div className={msg.startsWith("Mise") ? "okmsg" : "err"}>{msg}</div>}
+            {msg && <div ref={noticeRef} className={msg.startsWith("Mise") ? "okmsg" : "err"} role="status">{msg}</div>}
             {shown.map(([k, label, opts, cur]) => (
               <div key={k}><label>{label}</label>
                 <select value={vals[k] ?? cur} onChange={(e) => setVals({ ...vals, [k]: e.target.value })}>{Object.entries(opts).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>))}

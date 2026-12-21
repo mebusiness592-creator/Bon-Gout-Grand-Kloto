@@ -172,6 +172,20 @@ export async function generateMultimodalText(input: { system: string; prompt: st
   return generate(input, false);
 }
 
+function parseJsonCandidate(text: string): unknown | null {
+  const cleaned = text.trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  try { return JSON.parse(cleaned) as unknown; } catch { /* Essai d'extraction ci-dessous. */ }
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first >= 0 && last > first) {
+    try { return JSON.parse(cleaned.slice(first, last + 1)) as unknown; } catch { /* Réponse invalide. */ }
+  }
+  return null;
+}
+
 async function generate(input: { system: string; prompt: string; preferredModel?: string; images?: GeminiImageInput[] }, jsonMode: boolean, validateJson?: (value: unknown) => boolean) {
   let candidates: string[];
   try { candidates = await discoverModels(); }
@@ -182,50 +196,58 @@ async function generate(input: { system: string; prompt: string; preferredModel?
   const health = await loadHealth();
   const queue = candidates.filter((name) => (health[name]?.unavailableUntil || 0) <= now() && (health[name]?.pausedUntil || 0) <= now());
   if (!queue.length) throw new AiUnavailableError();
-  let attempts = 0;
   let lastError: unknown;
+  let attempts = 0;
   for (const model of queue) {
-    if (attempts >= 3) break;
+    if (attempts >= 6) break;
     const started = now();
-    try {
+    // Une réponse structurée invalide est retentée une fois, puis on passe au modèle suivant.
+    for (let modelTry = 0; modelTry < (jsonMode ? 2 : 1) && attempts < 6; modelTry++) {
       attempts += 1;
-      let text = await requestModel(model, input.system, input.prompt, jsonMode, input.images || []);
-      if (jsonMode) {
-        const isValidJson = (candidate: string) => {
-          try { const value = JSON.parse(candidate) as unknown; return !validateJson || validateJson(value); }
-          catch { return false; }
-        };
-        if (!isValidJson(text)) {
-          if (attempts >= 3) throw new AiUnavailableError("La réponse de Gemini ne respecte pas le format attendu après un nouvel essai.");
-          attempts += 1;
-          text = await requestModel(model, input.system, input.prompt, true, input.images || []);
-          if (!isValidJson(text)) throw new AiUnavailableError("La réponse de Gemini ne respecte pas le format attendu après un nouvel essai.");
+      try {
+        const retryPrompt = modelTry === 0 || !jsonMode
+          ? input.prompt
+          : `${input.prompt}\n\nIMPORTANT : ta réponse précédente n'était pas un JSON valide conforme au schéma demandé. Réponds uniquement avec un objet JSON valide, sans Markdown, sans commentaire ni texte avant ou après.`;
+        const text = await requestModel(model, input.system, retryPrompt, jsonMode, input.images || []);
+        if (jsonMode) {
+          const value = parseJsonCandidate(text);
+          if (value === null || (validateJson && !validateJson(value))) {
+            lastError = new Error("Réponse structurée invalide");
+            continue;
+          }
         }
+        await (await getDb()).collection("ai_state").updateOne(
+          { _id: "models" as never },
+          { $set: { lastUsedModel: model, lastUsedAt: new Date(), health } },
+          { upsert: true }
+        );
+        console.info(`[Assistant IA] type=${jsonMode ? "json" : "text"} model=${model} duration_ms=${now() - started} result=success`);
+        return jsonMode ? JSON.stringify(parseJsonCandidate(text)) : text;
+      } catch (e) {
+        lastError = e;
+        const status = (e as Error & { status?: number }).status;
+        console.warn(`[Assistant IA] model=${model} duration_ms=${now() - started} status=${status || "timeout"} result=failure`);
+        if (status === 401 || status === 403 || status === 400) throw new AiConfigError();
+        if (status === 404) health[model] = { unavailableUntil: now() + 24 * 60 * 60 * 1000, reason: "Modèle introuvable ou retiré" };
+        else if (status === 429) health[model] = { pausedUntil: now() + retryDelayMs(String((e as Error).message)), reason: "Quota ou débit dépassé" };
+        else if (status === 500 || status === 503 || !status) health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire ou délai dépassé" };
+        else health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire" };
+        await saveHealth();
+        // Les erreurs de quota/service passent directement au modèle suivant.
+        break;
       }
-      await (await getDb()).collection("ai_state").updateOne({ _id: "models" as never }, { $set: { lastUsedModel: model, lastUsedAt: new Date(), health } }, { upsert: true });
-      console.info(`[Assistant IA] type=${jsonMode ? "json" : "text"} model=${model} duration_ms=${now() - started} result=success`);
-      return text;
-    } catch (e) {
-      if (e instanceof AiUnavailableError || e instanceof AiConfigError) throw e;
-      lastError = e;
-      const status = (e as Error & { status?: number }).status;
-      console.warn(`[Assistant IA] model=${model} duration_ms=${now() - started} status=${status || "timeout"} result=failure`);
-      if (status === 401 || status === 403 || status === 400) throw new AiConfigError();
-      if (status === 404) health[model] = { unavailableUntil: now() + 24 * 60 * 60 * 1000, reason: "Modèle introuvable ou retiré" };
-      else if (status === 429) health[model] = { pausedUntil: now() + retryDelayMs(String((e as Error).message)), reason: "Quota ou débit dépassé" };
-      else if (status === 500 || status === 503 || !status) health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire ou délai dépassé" };
-      else health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire" };
-      await saveHealth();
     }
+    // Une sortie JSON invalide n'est pas une panne du modèle : on essaie le suivant.
   }
   if (lastError instanceof AiConfigError) throw lastError;
-  throw new AiUnavailableError();
+  throw new AiUnavailableError("L'assistant rencontre momentanément une difficulté. Réessayez dans un instant.");
 }
 
 export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T, z.ZodTypeDef, any>; preferredModel?: string }): Promise<T> {
   const raw = await generate(input, true, (value) => input.schema.safeParse(value).success);
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw new AiUnavailableError("La réponse de l'assistant n'a pas pu être interprétée. Réessayez."); }
+  parsed = parseJsonCandidate(raw);
+  if (parsed === null) throw new AiUnavailableError("L'assistant n'a pas pu traiter cette réponse. Réessayez simplement.");
   const checked = input.schema.safeParse(parsed);
   if (!checked.success) throw new AiUnavailableError("La réponse de l'assistant ne respecte pas la structure attendue. Reformulez votre demande.");
   return checked.data;

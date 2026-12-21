@@ -22,6 +22,8 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
   const [copyError, setCopyError] = useState("");
   const [ussdPreviewCode, setUssdPreviewCode] = useState("");
   const auto = useRef(false); // vrai tant que l'adresse a été remplie automatiquement (et pas modifiée à la main)
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (err || geoMsg || copyError) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [err, geoMsg, copyError]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (k === "address" || k === "city") auto.current = false;
     setF((p) => ({ ...p, [k]: e.target.value }));
@@ -125,7 +127,7 @@ export function CheckoutForm({ deliveryFee, freeFrom, allowCod, allowUssd, defau
     <form className="cols2" onSubmit={submit}>
       <div className="panel">
         <h3>Où devons-nous livrer ?</h3>
-        {err && <div className="err" role="alert">{err}</div>}
+        {(err || geoMsg || copyError) && <div ref={noticeRef}>{err && <div className="err" role="alert">{err}</div>}</div>}
         <div className="geo">
           <div className="geo-t">📍 Livraison plus facile</div>
           <p>Appuyez sur le bouton vert : <strong>votre adresse se remplit toute seule</strong>.</p>

@@ -24,7 +24,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
   const [presetId, setPresetId] = useState(p.composedDishes?.[0]?.id || "");
   const selectedPreset = p.composedDishes?.find((d) => d.id === presetId);
   const [amount, setAmount] = useState(String(p.price));
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState("1");
+  const qtyNumber = Math.min(30, Math.max(1, Number(qty) || 1));
   const [selectedPortionFormatIds, setSelectedPortionFormatIds] = useState<string[]>([]);
   const [selectedVariantFormatsState, setSelectedVariantFormats] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState(""); const [done, setDone] = useState(false);
@@ -32,13 +33,14 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [aiText, setAiText] = useState("");
-  const [aiOpen, setAiOpen] = useState(Boolean(initialAiRequest.trim()));
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiMessage, setAiMessage] = useState("");
   const [micListening, setMicListening] = useState(false);
   const speechRef = useRef<ProductSpeechRecognition | null>(null);
   const initialAiProcessed = useRef(false);
+  const aiNoticeRef = useRef<HTMLDivElement>(null);
+  const successRef = useRef<HTMLDivElement>(null);
   const [guidedMode, setGuidedMode] = useState(false);
   const [guidedStep, setGuidedStep] = useState(0);
   const out = !p.available || (typeof p.stock === "number" && p.stock <= 0);
@@ -59,6 +61,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     : "Suivez les étapes pour composer votre plat.";
 
   useEffect(() => () => { speechRef.current?.stop(); }, []);
+  useEffect(() => { if (aiError || aiMessage) aiNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [aiError, aiMessage]);
+  useEffect(() => { if (done) successRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [done]);
 
   const amountOf = (it: OptionItem, text: string) => { const k = itemKind(it); return k === "none" ? 0 : k === "fixed" ? (it.priceMin as number) : Number(text); };
   // Avec plusieurs variantes, le prix de chaque variante sélectionnée s'additionne.
@@ -150,7 +154,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
       }
       setAmount(typeof data.unitPrice === "number" ? String(data.unitPrice) : String(p.price));
     }
-    setQty(Math.min(30, Math.max(1, Number(data.quantity) || 1)));
+    setQty(String(Math.min(30, Math.max(1, Number(data.quantity) || 1))));
     const pending = Array.isArray(data.needsManual) ? data.needsManual.filter((value): value is string => typeof value === "string") : [];
     const corrections = Array.isArray(data.corrections) ? data.corrections.filter((value): value is string => typeof value === "string") : [];
     setAiMessage([corrections.join(" "), pending.length ? `À compléter : ${pending.join(" · ")}` : "Vos choix ont été préremplis. Vérifiez-les avant de les ajouter au panier."].filter(Boolean).join(" "));
@@ -182,9 +186,10 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
 
   function click() {
     setMsg("");
+    if (!qty.trim() || !Number.isInteger(Number(qty)) || Number(qty) < 1) { fail("Veuillez saisir une quantité comprise entre 1 et 30."); return; }
     if (orderMode === "ready") {
       if (!selectedPreset) return fail("Choisissez un plat déjà composé.", "presets");
-      if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qty)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
+      if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qtyNumber)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
     if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
     if (missingVariantFormats) {
@@ -216,8 +221,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
       return { variantId: variant.id, variantLabel: variant.label, basePrice: chosenFormats.length ? 0 : amountOf(variant, sel[vg!.id][variant.id]), formats: chosenFormats.map((fmt) => ({ id: fmt.id, name: fmt.name, price: fmt.price })) };
     }) : undefined;
     const added = formatsForCart.length
-      ? add({ ...common, price: unit, portionFormats: formatsForCart, variantPortionGroups, portionExtraPrice: extras }, qty)
-      : add({ ...common, price: unit, variantPortionGroups, portionExtraPrice: extras }, qty);
+      ? add({ ...common, price: unit, portionFormats: formatsForCart, variantPortionGroups, portionExtraPrice: extras }, qtyNumber)
+      : add({ ...common, price: unit, variantPortionGroups, portionExtraPrice: extras }, qtyNumber);
     if (added) { setDone(true); setTimeout(() => setDone(false), 1800); }
   }
   const PD_CSS = `.pd{display:grid;gap:1rem}
@@ -273,16 +278,16 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
         {p.description && <div><p className={`pd-desc ${descOpen ? "open" : ""}`}>{p.description}</p>{longDesc && <button type="button" className="pd-more" onClick={() => setDescOpen(!descOpen)}>{descOpen ? "Réduire" : "Lire la suite"}</button>}</div>}
 
         <h2 className="pd-h">Votre commande</h2>
-        {aiEnabled && p.section === "restaurant" && <details className="pdg pd-ai" open={aiOpen} onToggle={(e) => setAiOpen(e.currentTarget.open)}>
-          <summary className="pd-ai-summary"><strong className="pd-ai-title">Besoin d’aide pour choisir ?</strong><span>Décrire ma commande à l’IA</span></summary>
-          <p className="muted pd-ai-copy">Écrivez naturellement tout ce que vous souhaitez : plat, sauce, viande, format et quantité.</p>
-          <textarea rows={3} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
+        {aiEnabled && p.section === "restaurant" && <section className="pdg pd-ai">
+          <strong className="pd-ai-title">Besoin d'aide pour choisir ?</strong>
+          <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
+          <textarea rows={2} maxLength={1600} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
           <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".35rem" }}>
             <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}><Mic size={16} /> {micListening ? "Écoute en cours…" : "Dicter"}</button>
             <button type="button" className="btn btn-primary btn-sm" disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}>{aiBusy ? "Compréhension…" : "Comprendre et sélectionner"}</button>
           </div>
-          {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
-        </details>}
+          {(aiError || aiMessage) && <div ref={aiNoticeRef}>{aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}</div>}
+        </section>}
         {p.section === "restaurant" && !p.composedDishes?.length && (classicModeEnabled ? <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>
           <button type="button" className={guidedMode ? "on" : ""} onClick={() => { setGuidedMode(true); setGuidedStep(0); }}>Je suis guidé</button>
@@ -376,16 +381,16 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
           </div>
         </section>}
         {guidedMode && currentStep?.id === "quantity" && <section className="pdg" style={{ padding: ".8rem" }}><strong>Choisissez la quantité souhaitée</strong><p className="muted" style={{ margin: ".25rem 0 0" }}>La quantité se règle dans la barre de commande en bas de l'écran.</p></section>}
-        {guidedMode && currentStep?.id === "summary" && <section className="pdg" style={{ padding: ".8rem" }}><strong>Vérifiez votre sélection</strong><p style={{ margin: ".35rem 0" }}>{groups.flatMap((g) => g.items.filter((it) => sel[g.id]?.[it.id] !== undefined).map((it) => `${g.label} : ${it.label}`)).join(" · ") || "Aucune option sélectionnée"}</p><p className="muted" style={{ margin: 0 }}>Quantité : {qty} · Total estimé : {fcfa(unit * qty)}</p></section>}
+        {guidedMode && currentStep?.id === "summary" && <section className="pdg" style={{ padding: ".8rem" }}><strong>Vérifiez votre sélection</strong><p style={{ margin: ".35rem 0" }}>{groups.flatMap((g) => g.items.filter((it) => sel[g.id]?.[it.id] !== undefined).map((it) => `${g.label} : ${it.label}`)).join(" · ") || "Aucune option sélectionnée"}</p><p className="muted" style={{ margin: 0 }}>Quantité : {qty || "—"} · Total estimé : {fcfa(unit * qtyNumber)}</p></section>}
         {msg && <div id="pd-msg" className="err" role="alert" style={{ margin: 0 }}>{msg}</div>}
         </> : null}
       </div>
 
-      <div className="pd-bar">
+      <div className="pd-bar" ref={successRef}>
         {out ? <button className="btn btn-ghost" disabled>Indisponible</button> : (
           <>
-            <div className="pd-tot"><small>{formatSelectionIncomplete ? "Choisissez les formats pour calculer le total" : `Total (${qty} × ${fcfa(unit)})`}</small><strong>{formatSelectionIncomplete ? "À calculer" : fcfa(unit * qty)}</strong></div>
-            <div className="pd-quantity"><label htmlFor="pd-qty">Quantité générale</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => setQty(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} /></div>
+            <div className="pd-tot"><small>{formatSelectionIncomplete ? "Choisissez les formats pour calculer le total" : `Total (${qtyNumber} × ${fcfa(unit)})`}</small><strong>{formatSelectionIncomplete ? "À calculer" : fcfa(unit * qtyNumber)}</strong></div>
+            <div className="pd-quantity"><label htmlFor="pd-qty">Quantité générale</label><input id="pd-qty" type="number" inputMode="numeric" min={1} max={30} step={1} value={qty} onChange={(e) => { const value = e.target.value; if (value === "") { setQty(""); return; } if (/^\d+$/.test(value)) setQty(String(Math.min(30, Number(value)))); }} onBlur={() => setQty(String(qtyNumber))} /></div>
             <button type="button" className="btn btn-primary" onClick={() => guidedMode && !guidedLast ? setGuidedStep((v) => Math.min(guidedSteps.length - 1, v + 1)) : click()} disabled={!guidedMode && !totalReady}>{done ? <><Check size={18} /> Ajouté au panier</> : <><ShoppingBasket size={18} /> {guidedMode && !guidedLast ? "Continuer" : "Ajouter au panier"}</>}</button>
           </>)}
       </div>

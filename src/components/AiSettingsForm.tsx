@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AiSettings } from "@/lib/settings";
 
@@ -13,8 +13,10 @@ export function AiSettingsForm({ initial, initialStatus }: { initial: AiSettings
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  async function save(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMessage(""); setError("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (message || error) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [message, error]);
+  async function save() {
+    setBusy(true); setMessage(""); setError("");
     try {
       const r = await fetch("/api/admin/ai/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ai) });
       const d = await r.json().catch(() => ({}));
@@ -37,7 +39,7 @@ export function AiSettingsForm({ initial, initialStatus }: { initial: AiSettings
     <section className="panel">
       <h1 style={{ fontSize: "1.7rem", marginTop: 0 }}>Paramètres IA</h1>
       <p className="muted">Tous les réglages de Gemini sont regroupés ici. La clé API reste dans les variables d'environnement du serveur et n'est jamais affichée.</p>
-      {message && <div className="okmsg" role="status">{message}</div>}{error && <div className="err" role="alert">{error}</div>}
+      {(message || error) && <div ref={noticeRef}>{message && <div className="okmsg" role="status">{message}</div>}{error && <div className="err" role="alert">{error}</div>}</div>}
       <h3>Activation des assistants</h3>
       <div className="check"><input id="ai-enabled" type="checkbox" checked={ai.enabled} onChange={(e) => setAi({ ...ai, enabled: e.target.checked })} /><label htmlFor="ai-enabled"><strong>Activer l'assistant IA</strong></label></div>
       <div className="check"><input id="ai-admin" type="checkbox" checked={ai.adminEnabled} disabled={!ai.enabled} onChange={(e) => setAi({ ...ai, adminEnabled: e.target.checked })} /><label htmlFor="ai-admin">Autoriser l'IA dans l'administration (création de plats et discussion générale)</label></div>
@@ -56,7 +58,7 @@ export function AiSettingsForm({ initial, initialStatus }: { initial: AiSettings
         <div><label>Appels par client / jour</label><input type="number" min={1} max={1000} value={ai.customerDailyLimit} onChange={(e) => setAi({ ...ai, customerDailyLimit: Number(e.target.value) })} /></div>
         <div><label>Plafond global / jour</label><input type="number" min={1} max={50000} value={ai.globalDailyLimit} onChange={(e) => setAi({ ...ai, globalDailyLimit: Number(e.target.value) })} /></div>
       </div>
-      <button className="btn btn-primary" style={{ marginTop: "1.1rem" }} disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer les paramètres IA"}</button>
+      <button type="button" className="btn btn-primary" style={{ marginTop: "1.1rem" }} onClick={() => void save()} disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer les paramètres IA"}</button>
     </section>
     <section className="panel">
       <h2 style={{ marginTop: 0 }}>État de la connexion</h2>

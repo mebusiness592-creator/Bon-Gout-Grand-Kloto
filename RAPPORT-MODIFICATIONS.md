@@ -173,3 +173,28 @@ Vérification : transpilation/syntaxe TypeScript et TSX réussie pour les deux f
 Fichiers mis à jour pour cette série : `src/components/CheckoutForm.tsx`, `src/app/api/orders/route.ts`, `src/app/api/ai/order/route.ts`, `src/app/api/ai/discover/route.ts`, `src/components/ProductOrder.tsx`, `src/components/SiteAssistant.tsx`, `src/app/globals.css`, `src/app/(site)/commande/[id]/page.tsx`.
 
 Vérification : transpilation syntaxique des fichiers modifiés réussie. Le contrôle TypeScript global n'a pas pu aboutir en raison de l'absence des dépendances du projet ; le build Next.js complet n'est donc pas déclaré réussi.
+
+
+## Retouches regroupées — assistants, messages et quantités
+
+1. **Réponses Gemini et bascule de modèle** : conservation de la correction du parseur JSON, nouvelle tentative avec rappel du format attendu et passage à d'autres modèles compatibles lorsqu'un modèle échoue.
+2. **Messages visibles automatiquement** : ajout du défilement vers les confirmations et erreurs dans l'assistant client, l'assistant de commande, l'assistant IA d'administration, les paramètres IA, les paramètres du site, le guide, le profil, la gestion des commandes et le formulaire de commande.
+3. **Quantité modifiable** : le champ de quantité sur la fiche du plat accepte désormais d'effacer le « 1 » initial pour saisir une nouvelle valeur. La valeur est contrôlée entre 1 et 30 avant l'ajout au panier. Les quantités reconnues par l'assistant IA restent préremplies.
+4. **Enregistrement des paramètres IA** : correction du bouton d'enregistrement qui n'était pas relié à la fonction de sauvegarde. Il déclenche maintenant explicitement l'enregistrement des réglages et affiche le résultat.
+5. **Conservation des parcours existants** : aucune modification volontaire du panier, des paiements, des règles de livraison ou des fonctions Google Maps.
+
+### Fichiers retouchés dans cette livraison
+- `src/components/ProductOrder.tsx`
+- `src/components/AiSettingsForm.tsx`
+- `src/components/AssistantDishCreator.tsx`
+- `src/components/SiteAssistant.tsx`
+- `src/components/SettingsForm.tsx`
+- `src/components/GuideAdmin.tsx`
+- `src/components/AccountForm.tsx`
+- `src/components/OrdersManager.tsx`
+- `src/components/CheckoutForm.tsx`
+
+### Vérifications
+- Transpilation syntaxique TypeScript/TSX des 129 fichiers source : réussie, aucune erreur syntaxique détectée.
+- Build Next.js complet et vérification de types globale : non exécutables ici, car `node_modules` n'est pas présent.
+- Tests réels navigateur, MongoDB, paiement et notifications : à effectuer après déploiement dans l'environnement du restaurant.

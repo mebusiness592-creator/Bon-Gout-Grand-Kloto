@@ -392,11 +392,6 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
 /* Module IA client : plus compact et discret */
 .pd .pd-ai{padding:.45rem .55rem!important;border-radius:11px}
 .pd .pd-ai-title{font-size:.86rem}
-.pd .pd-ai-summary{display:flex;align-items:center;justify-content:space-between;gap:.6rem;cursor:pointer;list-style:none}
-.pd .pd-ai-summary::-webkit-details-marker{display:none}
-.pd .pd-ai-summary span{font-size:.72rem;color:var(--muted);font-weight:600}
-.pd .pd-ai[open] .pd-ai-summary{margin-bottom:.35rem}
-.pd .pd-ai textarea{width:100%;resize:vertical;max-height:220px}
 .pd .pd-ai-copy{font-size:.74rem!important;margin:.12rem 0 .35rem!important;line-height:1.35}
 .pd .pd-ai textarea{min-height:38px;padding:.45rem .55rem;font-size:.82rem}
 .pd .pd-ai .btn{padding:.42rem .75rem;font-size:.78rem}

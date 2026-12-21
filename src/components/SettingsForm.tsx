@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Settings } from "@/lib/settings";
 
@@ -13,6 +13,8 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   const router = useRouter();
   const [s, setS] = useState<Settings>(initial);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (msg || err) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [msg, err]);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(""); setErr("");
     const r = await fetch("/api/admin/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...s, deliveryFee: Number(s.deliveryFee) || 0, freeDeliveryFrom: Number(s.freeDeliveryFrom) || 0 }) });
@@ -23,7 +25,7 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   return (
     <form className="panel" onSubmit={save} style={{ maxWidth: 760 }}>
       <h1 style={{ fontSize: "1.7rem" }}>Paramètres</h1>
-      {msg && <div className="okmsg">{msg}</div>}{err && <div className="err">{err}</div>}
+      {(msg || err) && <div ref={noticeRef}>{msg && <div className="okmsg" role="status">{msg}</div>}{err && <div className="err" role="alert">{err}</div>}</div>}
       <h3 style={{ marginTop: "1.4rem" }}>Informations et réseaux sociaux</h3><div className="row2">{text.map(([k, l]) => <div key={k}><label>{l}</label><input value={String(s[k])} onChange={(e) => setS({ ...s, [k]: e.target.value })} /></div>)}</div>
       <h3 style={{ marginTop: "1.4rem" }}>Commande client</h3>
       <div className="check"><input id="classic-order" type="checkbox" checked={s.classicOrderEnabled} onChange={(e) => setS({ ...s, classicOrderEnabled: e.target.checked })} /><label htmlFor="classic-order">Afficher le choix « Mode classique » aux clients (désactivé par défaut)</label></div>
