@@ -139,7 +139,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "L'assistant est momentanément indisponible.");
       setMessages((old) => [...old, { role: "assistant", content: String(d.reply || "Je n'ai pas de réponse pour le moment."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}) }]);
       if (d.action === "prepare_order" && typeof d.productId === "string" && d.section === "restaurant") {
-        router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(content.slice(0, 1600))}`);
+        router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(content.slice(0, 12000))}`);
       }
     } catch (err) { setError(err instanceof Error ? err.message : "Connexion impossible. Réessayez."); }
     finally { setBusy(false); }

@@ -22,7 +22,7 @@ const schema = z.object({
   messages: z.array(
     z.object({
       role: z.enum(["user", "assistant"]),
-      content: z.string().trim().max(2500),
+      content: z.string().trim().max(12000),
       images: z.array(imageSchema).max(2).optional()
     })
   ).min(1).max(12)

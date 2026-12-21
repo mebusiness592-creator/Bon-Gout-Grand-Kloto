@@ -32,6 +32,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
   const [expandedVariants, setExpandedVariants] = useState<Record<string, boolean>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [aiText, setAiText] = useState("");
+  const [aiOpen, setAiOpen] = useState(Boolean(initialAiRequest.trim()));
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiMessage, setAiMessage] = useState("");
@@ -272,16 +273,16 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
         {p.description && <div><p className={`pd-desc ${descOpen ? "open" : ""}`}>{p.description}</p>{longDesc && <button type="button" className="pd-more" onClick={() => setDescOpen(!descOpen)}>{descOpen ? "Réduire" : "Lire la suite"}</button>}</div>}
 
         <h2 className="pd-h">Votre commande</h2>
-        {aiEnabled && p.section === "restaurant" && <section className="pdg pd-ai">
-          <strong className="pd-ai-title">Besoin d'aide pour choisir ?</strong>
-          <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
-          <textarea rows={2} maxLength={1600} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
+        {aiEnabled && p.section === "restaurant" && <details className="pdg pd-ai" open={aiOpen} onToggle={(e) => setAiOpen(e.currentTarget.open)}>
+          <summary className="pd-ai-summary"><strong className="pd-ai-title">Besoin d’aide pour choisir ?</strong><span>Décrire ma commande à l’IA</span></summary>
+          <p className="muted pd-ai-copy">Écrivez naturellement tout ce que vous souhaitez : plat, sauce, viande, format et quantité.</p>
+          <textarea rows={3} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
           <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".35rem" }}>
             <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}><Mic size={16} /> {micListening ? "Écoute en cours…" : "Dicter"}</button>
             <button type="button" className="btn btn-primary btn-sm" disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}>{aiBusy ? "Compréhension…" : "Comprendre et sélectionner"}</button>
           </div>
           {aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}
-        </section>}
+        </details>}
         {p.section === "restaurant" && !p.composedDishes?.length && (classicModeEnabled ? <div className="pd-mode" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <button type="button" className={!guidedMode ? "on" : ""} onClick={() => { setGuidedMode(false); setGuidedStep(0); }}>Mode classique</button>
           <button type="button" className={guidedMode ? "on" : ""} onClick={() => { setGuidedMode(true); setGuidedStep(0); }}>Je suis guidé</button>
