@@ -1,17 +1,19 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Mic, MicOff, Search, Sparkles, Utensils, X } from "lucide-react";
+import { ImageUploader } from "./ImageUploader";
+import { ImagePlus, Mic, MicOff, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2 } from "lucide-react";
 
 type Draft = { form: Record<string, unknown>; missing: string[]; name: string; categories?: string[] };
 type Analysis = { dishes: Draft[]; questions: string[]; missingFields: string[] };
 type ChatImage = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; dataUrl: string; name: string };
 type Citation = { title: string; url: string };
-type ChatMessage = { role: "user" | "assistant"; content: string; images?: ChatImage[]; imageSearchWidget?: string; citations?: Citation[] };
+type ImageCandidate = { title: string; url: string };
+type ChatMessage = { role: "user" | "assistant"; content: string; images?: ChatImage[]; imageSearchWidget?: string; citations?: Citation[]; imageCandidates?: ImageCandidate[] };
 type Status = { keyConfigured: boolean; detectionError: string; models: { name: string; status: string; until: string | null; reason: string }[]; lastUsedModel: string; callsToday: number; adminCallsToday: number; clientCallsToday: number };
-type SpeechResult = { transcript: string };
+type SpeechResult = { transcript: string; isFinal?: boolean };
 type SpeechEvent = { results: ArrayLike<ArrayLike<SpeechResult>> };
-type SpeechRecognitionLike = { lang: string; interimResults: boolean; onresult: ((event: SpeechEvent) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
+type SpeechRecognitionLike = { lang: string; interimResults: boolean; continuous?: boolean; onresult: ((event: SpeechEvent) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
 export function AssistantDishCreator({ initialStatus }: { initialStatus: Status }) {
   const router = useRouter();
@@ -28,15 +30,32 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   const [chatError, setChatError] = useState("");
   const [searchEnabled, setSearchEnabled] = useState(false);
   const [pendingImages, setPendingImages] = useState<ChatImage[]>([]);
+  const [pendingDraftImage, setPendingDraftImage] = useState("");
+  const [imageTargetIndex, setImageTargetIndex] = useState(0);
+  const [imageTargetProductId, setImageTargetProductId] = useState("");
+  const [imageImportBusy, setImageImportBusy] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [existingProducts, setExistingProducts] = useState<{ id: string; name: string; available: boolean }[]>([]);
+  const [editProductId, setEditProductId] = useState("");
+  const [editInstruction, setEditInstruction] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const keepRecognitionOpen = useRef(false);
+  const finalRecognitionCount = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const chatNoticeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (chatScrollRef.current) chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight; }, [chatMessages, chatBusy, workspace]);
-  useEffect(() => () => { recognitionRef.current?.stop(); }, []);
+  useEffect(() => {
+    fetch("/api/admin/ai/dishes").then(async (r) => {
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(d.products)) setExistingProducts(d.products);
+    }).catch(() => undefined);
+  }, []);
+  useEffect(() => () => { keepRecognitionOpen.current = false; recognitionRef.current?.stop(); }, []);
   useEffect(() => { if (error || message) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error, message]);
   useEffect(() => { if (chatError) chatNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [chatError]);
 
@@ -46,10 +65,28 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyze", text: source, answers }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(d.error || "Analyse impossible."); return; }
+      if (pendingDraftImage && Array.isArray(d.dishes) && d.dishes[imageTargetIndex]) {
+        d.dishes[imageTargetIndex].form.main = pendingDraftImage;
+        setPendingDraftImage("");
+      }
       setResult(d);
     } catch { setError("Connexion impossible avec le serveur. Réessayez."); }
     finally { setBusy(false); }
   }
+  async function modifyExistingDish() {
+    if (!editProductId || editInstruction.trim().length < 4 || editBusy) return;
+    setEditBusy(true); setError(""); setMessage("");
+    try {
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", productId: editProductId, instruction: editInstruction }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Retouche impossible.");
+      setMessage(`Le plat « ${d.name || "sélectionné"} » a été retouché. Champs modifiés : ${(d.changedFields || []).join(", ")}.`);
+      setEditInstruction("");
+      router.refresh();
+    } catch (error) { setError(error instanceof Error ? error.message : "Retouche impossible."); }
+    finally { setEditBusy(false); }
+  }
+
   async function createDrafts() {
     if (!result?.dishes.length) return;
     setBusy(true); setError(""); setMessage("");
@@ -81,27 +118,70 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   }
 
   function toggleVoice() {
-    if (listening) { recognitionRef.current?.stop(); return; }
+    if (listening) { keepRecognitionOpen.current = false; recognitionRef.current?.stop(); setListening(false); return; }
     const w = window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
     const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Speech) { setChatError("La saisie vocale n'est pas prise en charge par ce navigateur. Vous pouvez utiliser le clavier ou un navigateur compatible."); return; }
     const recognition = new Speech();
-    recognition.lang = "fr-FR"; recognition.interimResults = false;
+    recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
+    keepRecognitionOpen.current = true; finalRecognitionCount.current = 0;
     recognition.onresult = (event) => {
-      const spoken = Array.from(event.results).map((result) => result[0]?.transcript || "").join(" ").trim();
+      const results = Array.from(event.results);
+      const spoken = results.slice(finalRecognitionCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
+      finalRecognitionCount.current = results.filter((item) => item[0]?.isFinal).length;
       if (spoken) setChatInput((current) => `${current}${current ? " " : ""}${spoken}`);
     };
-    recognition.onerror = () => { setChatError("La reconnaissance vocale a échoué. Réessayez ou saisissez votre message."); setListening(false); };
-    recognition.onend = () => { setListening(false); recognitionRef.current = null; };
+    recognition.onerror = () => { keepRecognitionOpen.current = false; setChatError("La reconnaissance vocale a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
+    recognition.onend = () => {
+      if (keepRecognitionOpen.current) window.setTimeout(() => { if (keepRecognitionOpen.current && recognitionRef.current === recognition) { finalRecognitionCount.current = 0; try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); } } }, 250);
+      else { setListening(false); recognitionRef.current = null; }
+    };
     recognitionRef.current = recognition; setChatError(""); setListening(true);
-    try { recognition.start(); } catch { setListening(false); recognitionRef.current = null; setChatError("Impossible de démarrer le microphone."); }
+    try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); recognitionRef.current = null; setChatError("Impossible de démarrer le microphone."); }
   }
 
-  async function sendChat(e: React.FormEvent) {
-    e.preventDefault();
-    const content = chatInput.trim() || (pendingImages.length ? "Analyse cette ou ces images et explique-moi ce que tu observes." : "");
-    if ((!content && !pendingImages.length) || chatBusy) return;
-    const next: ChatMessage[] = [...chatMessages, { role: "user", content, ...(pendingImages.length ? { images: pendingImages } : {}) }];
+  function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setChatError("Copie impossible dans ce navigateur.")); }
+  function speakText(value: string) {
+    if (!("speechSynthesis" in window)) { setChatError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR"; window.speechSynthesis.speak(utterance);
+  }
+
+  async function importCandidate(url: string) {
+    setImageImportBusy(true); setChatError("");
+    try {
+      const response = await fetch("/api/admin/ai/images", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || typeof data.url !== "string") throw new Error(data.error || "Importation impossible.");
+      setImageUrlInput("");
+      if (imageTargetProductId) {
+        setPendingDraftImage("");
+        const update = await fetch(`/api/admin/plats/${encodeURIComponent(imageTargetProductId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images: [data.url] }) });
+        const updateData = await update.json().catch(() => ({}));
+        if (!update.ok) throw new Error(updateData.error || "L'image a été importée, mais le plat n'a pas pu être mis à jour.");
+        setMessage("Image importée dans Cloudinary et associée au plat existant.");
+        setImageTargetProductId("");
+        router.refresh();
+      } else {
+        setPendingDraftImage(data.url);
+        setResult((current) => current ? { ...current, dishes: current.dishes.map((dish, index) => index === imageTargetIndex ? { ...dish, form: { ...dish.form, main: data.url } } : dish) } : current);
+        setMessage("Image importée dans Cloudinary et associée au brouillon sélectionné.");
+      }
+      setChatError("");
+      setWorkspace("create");
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : "Importation impossible.");
+    } finally { setImageImportBusy(false); }
+  }
+
+  function setDraftImage(index: number, urls: string[]) {
+    setResult((current) => current ? { ...current, dishes: current.dishes.map((dish, i) => i === index ? { ...dish, form: { ...dish.form, main: urls[0] || "" } } : dish) } : current);
+  }
+
+  async function sendChatMessage(content: string, baseMessages: ChatMessage[] = chatMessages, messageImages: ChatImage[] = pendingImages) {
+    const clean = content.trim() || (messageImages.length ? "Analyse cette ou ces images et explique-moi ce que tu observes." : "");
+    if ((!clean && !messageImages.length) || chatBusy) return;
+    const next: ChatMessage[] = [...baseMessages, { role: "user", content: clean, ...(messageImages.length ? { images: messageImages } : {}) }];
     setChatMessages(next); setChatInput(""); setChatBusy(true); setChatError("");
     const payloadMessages = next.map((m, index) => ({
       role: m.role,
@@ -113,9 +193,18 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       const r = await fetch("/api/admin/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: payloadMessages, search: searchEnabled }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setChatError(d.error || "Gemini n'a pas pu répondre."); return; }
-      setChatMessages((current) => [...current, { role: "assistant", content: String(d.reply || "Je n'ai pas reçu de réponse exploitable."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}) }]);
+      setChatMessages((current) => [...current, { role: "assistant", content: String(d.reply || "Je n'ai pas reçu de réponse exploitable."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}), ...(Array.isArray(d.imageCandidates) ? { imageCandidates: d.imageCandidates } : {}) }]);
     } catch { setChatError("Connexion impossible avec le serveur. Vérifiez votre connexion et réessayez."); }
     finally { setChatBusy(false); }
+  }
+  async function sendChat(e: React.FormEvent) { e.preventDefault(); await sendChatMessage(chatInput); }
+  function editChatMessage(index: number) {
+    const item = chatMessages[index]; if (!item || item.role !== "user") return;
+    setChatMessages((current) => current.slice(0, index)); setChatInput(item.content); setChatError("");
+  }
+  async function retryChatMessage(index: number) {
+    const item = chatMessages[index]; if (!item || item.role !== "user" || chatBusy) return;
+    await sendChatMessage(item.content, chatMessages.slice(0, index), item.images || []);
   }
 
   return <div style={{ display: "grid", gap: "1rem", maxWidth: 960 }}>
@@ -138,6 +227,8 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
           {m.images?.length ? <div style={{ display: "flex", gap: ".45rem", flexWrap: "wrap", marginTop: ".5rem" }}>{m.images.map((img, n) => <img key={`${img.name}-${n}`} src={img.dataUrl} alt={img.name} style={{ width: 110, height: 90, objectFit: "cover", borderRadius: 9, border: "1px solid var(--line)" }} />)}</div> : null}
           {m.imageSearchWidget ? <div style={{ marginTop: ".7rem", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "#fff" }}><div style={{ padding: ".45rem .65rem", fontSize: ".76rem", fontWeight: 800, borderBottom: "1px solid var(--line)" }}>Images trouvées par Google</div><iframe title="Images trouvées dans la recherche Google" srcDoc={m.imageSearchWidget} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" style={{ display: "block", width: "100%", height: 390, border: 0, background: "#fff" }} /></div> : null}
           {m.citations?.length ? <div style={{ display: "grid", gap: ".2rem", marginTop: ".6rem", fontSize: ".78rem" }}><strong>Sources consultées</strong>{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--flame)", overflowWrap: "anywhere" }}>{c.title}</a>)}</div> : null}
+          {m.imageCandidates?.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", gap: ".5rem", marginTop: ".6rem" }}><strong style={{ gridColumn: "1 / -1" }}>Images trouvées — choisissez celle à importer</strong>{m.imageCandidates.map((candidate) => <div key={candidate.url} style={{ border: "1px solid var(--line)", borderRadius: 9, padding: ".35rem" }}><img src={candidate.url} alt={candidate.title} loading="lazy" style={{ width: "100%", height: 95, objectFit: "cover", borderRadius: 6 }} /><small>{candidate.title}</small><button type="button" className="btn btn-light btn-sm" disabled={imageImportBusy} onClick={() => void importCandidate(candidate.url)}>{imageImportBusy ? "Import…" : "Utiliser cette image"}</button></div>)}</div> : null}
+          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <button type="button" title="Écouter" aria-label="Lire la réponse à voix haute" onClick={() => speakText(m.content)}><Volume2 size={14}/></button>}</div>
         </div>)}
         {chatBusy && <p className="muted">Gemini prépare sa réponse…</p>}
       </div>
@@ -160,27 +251,48 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     </section> : <>
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Créer des plats avec Gemini</h2>
-        <p className="muted">Décrivez un ou plusieurs plats. L'assistant répartit les informations dans les champs du formulaire actuel. Il n'invente aucun prix, aucune option et aucune spécialité.</p>
+        <p className="muted">Décrivez un ou plusieurs plats. L'assistant répartit les informations dans les champs du formulaire actuel. Il ne fabrique pas de prix ni d'options ; il peut rédiger une description neutre si elle manque.</p>
         {(error || message) && <div ref={noticeRef}>{error && <div className="err" role="alert">{error}</div>}{message && <div className="okmsg" role="status">{message}</div>}</div>}
         <label htmlFor="ai-dish-text">Texte du menu ou description des plats</label>
         <textarea id="ai-dish-text" rows={9} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Ex. : Fufu igname et manioc, prix de 1 000 à 3 000 FCFA. Sauces arachide et tomate gratuites. Poulet en supplément de 500 à 1 500 FCFA…" />
         <small className="muted">Vous pouvez décrire plusieurs plats dans un même message. Les informations manquantes seront signalées, sans inventer de prix ni d’options.</small>
+        <div style={{ display: "grid", gap: ".35rem", marginTop: ".5rem" }}>
+          <label htmlFor="ai-dish-image-url">Importer une image choisie sur Internet (URL de l'image)</label>
+          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <input id="ai-dish-image-url" type="url" value={imageUrlInput} onChange={(e) => setImageUrlInput(e.target.value)} placeholder="https://…/photo.jpg" style={{ flex: "1 1 280px" }} />
+            <button type="button" className="btn btn-light" disabled={imageImportBusy || !imageUrlInput.trim()} onClick={() => void importCandidate(imageUrlInput.trim())}>{imageImportBusy ? "Importation…" : "Importer l'image"}</button>
+          </div>
+          <small className="muted">Tu peux aussi utiliser les images proposées dans la discussion avec recherche web, ou téléverser une photo depuis ton appareil dans le brouillon. Choisis une image que tu as le droit de réutiliser.</small>
+        </div>
         {result?.questions?.length ? <div style={{ marginTop: "1rem", padding: ".8rem", border: "1px solid var(--line)", borderRadius: 12 }}>
           <strong>Quelques précisions nécessaires</strong><ol>{result.questions.map((q, i) => <li key={i}>{q}</li>)}</ol>
           <label htmlFor="ai-answers">Vos réponses (en un seul message)</label><textarea id="ai-answers" rows={3} value={answers} onChange={(e) => setAnswers(e.target.value)} placeholder="Répondez ici aux questions…" />
         </div> : null}
         <button type="button" className="btn btn-primary" style={{ marginTop: ".8rem" }} disabled={busy || !source.trim()} onClick={analyze}>{busy ? "Analyse en cours…" : result ? "Analyser à nouveau avec les précisions" : "Analyser le texte"}</button>
       </section>
+      <section className="panel" style={{ display: "grid", gap: ".65rem" }}>
+        <h2 style={{ margin: 0 }}>Retoucher un plat existant avec l'IA</h2>
+        <p className="muted" style={{ margin: 0 }}>Choisissez un plat déjà enregistré, puis décrivez précisément les changements à effectuer. L'IA conserve les options qui ne sont pas concernées.</p>
+        <label htmlFor="ai-edit-product">Plat à retoucher</label>
+        <select id="ai-edit-product" value={editProductId} onChange={(e) => setEditProductId(e.target.value)}>
+          <option value="">Sélectionner un plat…</option>
+          {existingProducts.map((item) => <option key={item.id} value={item.id}>{item.name}{item.available ? " · visible" : " · désactivé"}</option>)}
+        </select>
+        <label htmlFor="ai-edit-instruction">Retouches souhaitées</label>
+        <textarea id="ai-edit-instruction" rows={3} value={editInstruction} onChange={(e) => setEditInstruction(e.target.value)} placeholder="Ex. : change la description, ajoute une variante, corrige le prix de la sauce…" />
+        <button type="button" className="btn btn-primary" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void modifyExistingDish()}>{editBusy ? "Retouche en cours…" : "Appliquer les retouches"}</button>
+        <button type="button" className="btn btn-light btn-sm" disabled={!editProductId} onClick={() => { setImageTargetProductId(editProductId); setSearchEnabled(true); setChatInput(`Recherche plusieurs images réutilisables correspondant exactement au plat « ${existingProducts.find((item) => item.id === editProductId)?.name || "sélectionné"} » afin que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher une image pour ce plat</button>
+      </section>
       {result && <section className="panel">
         <h2 style={{ marginTop: 0 }}>Récapitulatif avant création</h2>
-        <p className="muted">Vérifiez les informations reconnues. Les photos et vidéos seront ajoutées ensuite dans chaque fiche de brouillon.</p>
+        <p className="muted">Vérifiez les informations reconnues. Vous pouvez choisir ou importer une image principale pour chaque brouillon ; les vidéos pourront être ajoutées ensuite.</p>
         {result.dishes.map((d, i) => <article key={i} style={{ padding: ".8rem 0", borderBottom: "1px solid var(--line)" }}>
-          <h3 style={{ margin: "0 0 .4rem" }}>{d.name || "Brouillon sans nom"}</h3><p style={{ margin: ".2rem 0" }}>{String(d.form.description || "Description non fournie")}</p>
+          <h3 style={{ margin: "0 0 .4rem" }}>{d.name || "Brouillon sans nom"}</h3><p style={{ margin: ".2rem 0" }}>{String(d.form.description || "Description non fournie")}</p><label>Image principale du plat</label><ImageUploader value={typeof d.form.main === "string" && d.form.main ? [d.form.main] : []} onChange={(urls) => setDraftImage(i, urls)} max={1} /><button type="button" className="btn btn-light btn-sm" onClick={() => { setImageTargetProductId(""); setImageTargetIndex(i); setSearchEnabled(true); setChatInput(`Recherche des images réutilisables qui correspondent exactement au plat « ${d.name} ». Présente plusieurs photos possibles pour que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher des images pour ce plat</button>
           <small className="muted">Spécialités : {d.categories?.join(", ") || "à compléter"} · Prix : {String(d.form.priceMin || "à compléter")}{d.form.priceMax ? ` à ${String(d.form.priceMax)} FCFA` : ""} · Variantes : {Array.isArray(d.form.variants) ? d.form.variants.length : 0} · Sauces : {Array.isArray(d.form.sauces) ? d.form.sauces.length : 0} · Accompagnements : {Array.isArray(d.form.extras) ? d.form.extras.length : 0}</small>
           {Array.isArray(d.form.variants) && d.form.variants.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Variantes :</strong> {(d.form.variants as { label?: string; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.priceMin ?? "prix à compléter"}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA)`).join(" · ")}</p>}
           {Array.isArray(d.form.sauces) && d.form.sauces.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Sauces :</strong> {(d.form.sauces as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuite" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
           {Array.isArray(d.form.extras) && d.form.extras.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Viandes / poissons / accompagnements :</strong> {(d.form.extras as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuit" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
-          <small className="muted">Photos et vidéos : à ajouter manuellement après la création du brouillon.</small>
+          <small className="muted">Image principale : {typeof d.form.main === "string" && d.form.main ? "sélectionnée" : "à sélectionner"}. Vidéos : à ajouter ultérieurement.</small>
           {d.missing.length > 0 && <div style={{ marginTop: ".5rem", color: "#92400e" }}><strong>À compléter :</strong><ul>{d.missing.map((m, j) => <li key={j}>{m}</li>)}</ul></div>}
         </article>)}
         {result.missingFields.length > 0 && <div style={{ marginTop: ".8rem" }}><strong>Informations manquantes ou à vérifier</strong><ul>{result.missingFields.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}

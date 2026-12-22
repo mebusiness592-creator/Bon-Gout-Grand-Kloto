@@ -9,7 +9,7 @@ import { effectivePrice, fcfa, isPromo, isRange, priceLabel } from "@/lib/pricin
 
 type Sel = Record<string, Record<string, string>>; // groupe -> accompagnement -> montant saisi (texte)
 type AiOrderResponse = { error?: string; composedDishId?: string; options?: { groupId: string; itemId: string; amount?: number }[]; portionFormatIds?: string[]; unitPrice?: number; quantity?: number; needsManual?: unknown[]; corrections?: unknown[] };
-type ProductSpeechRecognition = { lang: string; interimResults: boolean; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
+type ProductSpeechRecognition = { lang: string; interimResults: boolean; continuous?: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; isFinal?: boolean }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
 export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false, initialAiRequest = "" }: { p: Product; aiEnabled?: boolean; classicModeEnabled?: boolean; initialAiRequest?: string }) {
   const { add } = useCart();
@@ -38,6 +38,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
   const [aiMessage, setAiMessage] = useState("");
   const [micListening, setMicListening] = useState(false);
   const speechRef = useRef<ProductSpeechRecognition | null>(null);
+  const keepMicOpen = useRef(false);
+  const finalProductSpeechCount = useRef(0);
   const initialAiProcessed = useRef(false);
   const aiNoticeRef = useRef<HTMLDivElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
@@ -60,7 +62,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     : currentStep?.id.startsWith("group:") ? "Choisissez les éléments souhaités, puis passez à l'étape suivante."
     : "Suivez les étapes pour composer votre plat.";
 
-  useEffect(() => () => { speechRef.current?.stop(); }, []);
+  useEffect(() => () => { keepMicOpen.current = false; speechRef.current?.stop(); }, []);
   useEffect(() => { if (aiError || aiMessage) aiNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [aiError, aiMessage]);
   useEffect(() => { if (done) successRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [done]);
 
@@ -121,7 +123,20 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     let response: Response;
     let data: AiOrderResponse = {};
     try {
-      response = await fetch("/api/ai/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: p._id, text: request }) });
+      response = await fetch("/api/ai/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          productId: p._id,
+          text: request,
+          currentSelection: {
+            quantity: qtyNumber,
+            options: groups.flatMap((group) => group.items.filter((item) => sel[group.id]?.[item.id] !== undefined).map((item) => ({
+              groupId: group.id, itemId: item.id,
+              ...(Number.isFinite(Number(sel[group.id][item.id])) && sel[group.id][item.id] !== "" ? { amount: Number(sel[group.id][item.id]) } : {})
+            }))),
+            portionFormatIds: [...new Set([...selectedPortionFormatIds, ...Object.values(selectedVariantFormatsState).flat()])],
+            ...(selectedPreset ? { composedDishId: selectedPreset.id } : {}),
+            ...(range && Number.isFinite(Number(amount)) ? { unitPrice: Number(amount) } : {}),
+          }
+        }) });
       data = await response.json().catch(() => ({} as AiOrderResponse));
     } catch {
       setAiBusy(false); setAiError("L'assistant n'a pas pu être contacté. Vérifiez votre connexion puis réessayez."); return;
@@ -175,13 +190,23 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     const browser = window as SpeechWindow;
     const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!Speech) { setAiError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre demande."); return; }
-    if (micListening) { speechRef.current?.stop(); setMicListening(false); return; }
+    if (micListening) { keepMicOpen.current = false; speechRef.current?.stop(); setMicListening(false); return; }
     const recognition = new Speech(); speechRef.current = recognition;
-    recognition.lang = "fr-FR"; recognition.interimResults = false;
-    recognition.onresult = (event) => { const transcript = event.results[0]?.[0]?.transcript || ""; if (transcript) setAiText((previous) => `${previous}${previous ? " " : ""}${transcript}`); };
-    recognition.onerror = () => { setAiError("La dictée vocale n'a pas abouti. Réessayez."); setMicListening(false); };
-    recognition.onend = () => { setMicListening(false); speechRef.current = null; };
-    setAiError(""); setMicListening(true); try { recognition.start(); } catch { setMicListening(false); setAiError("Impossible de démarrer le microphone."); }
+    keepMicOpen.current = true; finalProductSpeechCount.current = 0;
+    recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
+    recognition.onresult = (event) => {
+      const results = Array.from(event.results);
+      const transcript = results.slice(finalProductSpeechCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
+      finalProductSpeechCount.current = results.filter((item) => item[0]?.isFinal).length;
+      if (transcript) setAiText((previous) => previous ? `${previous.replace(/\s+$/, "")} ${transcript}` : transcript);
+    };
+    recognition.onerror = () => { keepMicOpen.current = false; setAiError("La dictée vocale a rencontré un problème. Vous pouvez relancer le microphone."); setMicListening(false); };
+    recognition.onend = () => {
+      if (keepMicOpen.current) {
+        window.setTimeout(() => { if (keepMicOpen.current && speechRef.current === recognition) { finalProductSpeechCount.current = 0; try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); } } }, 250);
+      } else { setMicListening(false); speechRef.current = null; }
+    };
+    setAiError(""); setMicListening(true); try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); setAiError("Impossible de démarrer le microphone."); }
   }
 
   function click() {

@@ -255,6 +255,7 @@ export async function generateJson<T>(input: { system: string; prompt: string; s
 
 
 type SearchCitation = { title: string; url: string };
+type SearchImageCandidate = { title: string; url: string };
 
 /** Recherche web + images via l'outil Google Search de l'API Interactions Gemini.
  * Le HTML de suggestions d'images est renvoyé à l'interface et affiché dans un iframe isolé. */
@@ -314,6 +315,18 @@ export async function generateSearchResponse(input: { prompt: string; images?: G
   const reply = texts.join("\n\n").trim() || (typeof data.output_text === "string" ? data.output_text.trim() : "");
   if (!reply) throw new AiUnavailableError("Gemini n'a pas renvoyé de résultat de recherche exploitable.");
   const uniqueCitations = [...new Map(citations.map((item) => [item.url, item])).values()].slice(0, 8);
+  const imageCandidates: SearchImageCandidate[] = [];
+  for (const widget of widgets) {
+    const tags = widget.match(/<img\b[^>]*>/gi) || [];
+    for (const tag of tags) {
+      const src = tag.match(/(?:src|data-src)=["'](https?:\/\/[^"'\s]+)["']/i)?.[1];
+      if (!src || !/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(src) && !/(?:googleusercontent|gstatic|images\.unsplash|images\.pexels|wikimedia)/i.test(src)) continue;
+      const alt = tag.match(/alt=["']([^"']*)["']/i)?.[1] || "Image de plat trouvée en ligne";
+      if (!imageCandidates.some((item) => item.url === src)) imageCandidates.push({ title: alt.slice(0, 120), url: src });
+      if (imageCandidates.length >= 12) break;
+    }
+    if (imageCandidates.length >= 12) break;
+  }
   await (await getDb()).collection("ai_state").updateOne({ _id: "models" as never }, { $set: { lastUsedModel: model, lastUsedAt: new Date() } }, { upsert: true });
-  return { reply, imageSearchWidget: widgets[0] || "", citations: uniqueCitations, model };
+  return { reply, imageSearchWidget: widgets[0] || "", imageCandidates, citations: uniqueCitations, model };
 }

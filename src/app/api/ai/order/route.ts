@@ -15,7 +15,14 @@ type AiOrderProduct = Omit<Product, "_id"> & {
 
 const requestSchema = z.object({
   productId: z.string().min(1),
-  text: z.string().trim().min(2).max(300)
+  text: z.string().trim().min(2).max(300),
+  currentSelection: z.object({
+    quantity: z.number().int().min(1).max(30).default(1),
+    options: z.array(z.object({ groupId: z.string().min(1).max(40), itemId: z.string().min(1).max(40), amount: z.number().int().optional() })).max(40).default([]),
+    portionFormatIds: z.array(z.string().min(1).max(40)).max(30).default([]),
+    composedDishId: z.string().optional(),
+    unitPrice: z.number().int().optional(),
+  }).optional(),
 });
 
 const selectionSchema = z.object({
@@ -38,6 +45,29 @@ function containsPersonalData(text: string) {
     || /\b(adresse|mon adresse|ma maison|chez moi|position gps|coordonn[ée]es|latitude|longitude|quartier|rue|maison|je m'appelle|mon nom est|appelez-moi|nom du client)\b/i.test(text);
 }
 
+
+function norm(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\b(?:de|du|des|d|la|le|les|a|au|aux)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function readQuantity(text: string): number | null {
+  const words: Record<string, number> = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14, quinze: 15, seize: 16, dixsept: 17, dixhuit: 18, dixneuf: 19, vingt: 20, trente: 30 };
+  const numeric = text.match(/\b(?:passe|passer|mets?|augmente|augmenter|diminue|reduis|reduit)[\s\S]{0,35}?\b(?:à|a)\s*(\d{1,2})\b/i)
+    || text.match(/\b(?:quantit[eé]|qte)\s*(?:à|a|de)?\s*(\d{1,2})\b/i)
+    || text.match(/\b(\d{1,2})\s*(?:fois|portions?|plats?)\b/i);
+  if (numeric) {
+    const value = Number(numeric[1]);
+    return value >= 1 && value <= 30 ? value : null;
+  }
+  const word = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[-\s]/g, "");
+  const named = word.match(/(?:quantite|qte|mets|met|passe|passer|augmente|augmenter|diminue|reduis|reduit)[a-z]*?(?:a|de)?(un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|dixsept|dixhuit|dixneuf|vingt|trente)\b/);
+  if (named && words[named[1]]) return words[named[1]];
+  if (/^(un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|dixsept|dixhuit|dixneuf|vingt|trente)$/.test(word)) return words[word] || null;
+  if (/^\s*\d{1,2}\s*$/.test(text)) return Math.min(30, Math.max(1, Number(text.trim())));
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return json({ error: "Origine refusée." }, 403);
 
@@ -53,7 +83,7 @@ export async function POST(req: NextRequest) {
     return json({ error: "Décrivez votre choix en 300 caractères maximum." }, 400);
   }
 
-  const { productId, text } = parsed.data;
+  const { productId, text, currentSelection } = parsed.data;
 
   if (containsPersonalData(text)) {
     return json({
@@ -116,7 +146,11 @@ export async function POST(req: NextRequest) {
       requireMandatoryExtra: p.requireMandatoryExtra === true,
     };
 
-    const prompt = `INTERPRÉTATION DES QUANTITÉS : une expression comme « deux brochettes de gésier à 500 F chacune » signifie quantité=2 si la page actuelle correspond à ce produit ; 500 F est le prix unitaire uniquement si le prix de ce plat est une fourchette à compléter. Si le prix est fixe dans le catalogue, ne le remplace jamais. Les quantités générales concernent le plat affiché ; ne transforme pas un nombre mentionné dans une description en quantité d’un supplément. Repère les noms d’options même si le client les écrit dans une phrase familière ou avec des fautes.
+    const current = currentSelection || { quantity: 1, options: [], portionFormatIds: [] };
+    const prompt = `SÉLECTION DÉJÀ PRÉSENTE SUR LA FICHE (à conserver si le client ne demande pas explicitement de la changer) :
+${JSON.stringify(current)}
+
+INTERPRÉTATION DES QUANTITÉS : une expression comme « deux brochettes de gésier à 500 F chacune » signifie quantité=2 si la page actuelle correspond à ce produit ; 500 F est le prix unitaire uniquement si le prix de ce plat est une fourchette à compléter. Si le prix est fixe dans le catalogue, ne le remplace jamais. Les quantités générales concernent le plat affiché ; ne transforme pas un nombre mentionné dans une description en quantité d’un supplément. Repère les noms d’options même si le client les écrit dans une phrase familière ou avec des fautes.
 
 PLAT DISPONIBLE ET OPTIONS (référence exacte) :
 ${JSON.stringify(menu)}
@@ -130,12 +164,80 @@ Retourne uniquement la sélection correspondant à ce plat. Utilise uniquement l
 
     const started = Date.now();
 
-    const result = await generateJson<AiOrderSelection>({
-      system,
-      prompt,
-      schema: selectionSchema,
-      preferredModel: settings.ai.preferredModel
+    let result: AiOrderSelection;
+    try {
+      result = await generateJson<AiOrderSelection>({
+        system,
+        prompt,
+        schema: selectionSchema,
+        preferredModel: settings.ai.preferredModel
+      });
+    } catch (error) {
+      const normalized = norm(text);
+      const exactFormula = (p.composedDishes || []).find((dish) => {
+        const name = norm(dish.name);
+        return name.length >= 3 && normalized.includes(name);
+      });
+      const exactOptions = groups.flatMap((group) => group.items
+        .filter((item) => { const label = norm(item.label); return label.length >= 3 && normalized.includes(label); })
+        .map((item) => ({ groupId: group.id, itemId: item.id, ...(typeof item.priceMin === "number" ? { amount: item.priceMin } : {}) })));
+      const directQuantity = readQuantity(text);
+      if (!exactFormula && !exactOptions.length && !(directQuantity !== null && currentSelection)) throw error;
+      result = {
+        quantity: directQuantity ?? currentSelection?.quantity ?? 1,
+        options: exactFormula ? [] : exactOptions.length ? exactOptions : currentSelection?.options || [],
+        portionFormatIds: exactFormula ? [] : currentSelection?.portionFormatIds || [],
+        ...(exactFormula ? { composedDishId: exactFormula.id } : {}),
+      };
+    }
+
+    const normalizedText = norm(text);
+    const matchedFormula = (p.composedDishes || []).find((dish) => {
+      const name = norm(dish.name);
+      return name.length >= 3 && normalizedText.includes(name);
     });
+    if (!result.composedDishId && matchedFormula) {
+      result = { ...result, composedDishId: matchedFormula.id, options: [], portionFormatIds: [], unitPrice: undefined };
+    } else if (!result.composedDishId && currentSelection?.composedDishId && !/\b(?:change|remplace|autre|customise|personnalise)\b/i.test(normalizedText)) {
+      result = { ...result, composedDishId: currentSelection.composedDishId };
+    }
+
+    if (!result.composedDishId) {
+      const directOptions: AiOrderSelection["options"] = [];
+      for (const group of groups) {
+        for (const item of group.items) {
+          const label = norm(item.label);
+          if (label.length >= 3 && normalizedText.includes(label)) {
+            directOptions.push({ groupId: group.id, itemId: item.id, ...(typeof item.priceMin === "number" ? { amount: item.priceMin } : {}) });
+          }
+        }
+      }
+      const requestedOptions = directOptions.length ? directOptions : result.options;
+      if (requestedOptions.length) {
+        const explicitGroups = new Set(requestedOptions.map((option) => option.groupId));
+        const preserved = (currentSelection?.options || []).filter((option) => !explicitGroups.has(option.groupId));
+        result = { ...result, options: [...preserved, ...requestedOptions] };
+      } else if (currentSelection?.options.length && !/\b(?:sans|retire|enleve|supprime|change|remplace)\b/i.test(normalizedText)) {
+        result = { ...result, options: currentSelection.options };
+      }
+      const matchedFormats = groups.flatMap((group) => group.items.flatMap((item) =>
+        (item.portionFormats || []).filter((format) => {
+          const label = norm(format.name);
+          return label.length >= 2 && normalizedText.includes(label);
+        }).map((format) => format.id)
+      ));
+      if (matchedFormats.length) result = { ...result, portionFormatIds: [...new Set(matchedFormats)] };
+      else if (!result.portionFormatIds.length && currentSelection?.portionFormatIds.length) {
+        const selectedVariantIds = result.options.filter((option) => groups.find((group) => group.id === option.groupId)?.role === "variant").map((option) => option.itemId);
+        const validFormatIds = selectedVariantIds.length
+          ? selectedVariantIds.flatMap((variantId) => groups.flatMap((group) => group.items.filter((item) => item.id === variantId).flatMap((item) => item.portionFormats || []).map((format) => format.id)))
+          : (p.portionFormats || []).map((format) => format.id);
+        result = { ...result, portionFormatIds: currentSelection.portionFormatIds.filter((id) => validFormatIds.includes(id)) };
+      }
+    }
+    const quantityFromText = readQuantity(text);
+    if (quantityFromText !== null) result = { ...result, quantity: quantityFromText };
+    else if (currentSelection?.quantity) result = { ...result, quantity: result.quantity || currentSelection.quantity };
 
     console.info(
       `[Assistant IA] call=client_order_help duration_ms=${Date.now() - started} result=success`

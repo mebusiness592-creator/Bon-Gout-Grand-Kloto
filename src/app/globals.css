@@ -426,6 +426,7 @@ iframe.map{width:100%;height:240px;border:0;border-radius:12px}
 .site-ai-welcome{margin:auto;text-align:center;color:var(--muted);max-width:280px}.site-ai-welcome strong{display:block;color:var(--ink);margin-top:.5rem}.site-ai-welcome p{font-size:.85rem;line-height:1.45;}
 .site-ai-msg{max-width:94%;align-self:flex-start;background:#faf7f1;border:1px solid var(--line);border-radius:12px;padding:.65rem .75rem;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;line-height:1.45;}
 .site-ai-msg.user{align-self:flex-end;background:#fff1df}.site-ai-msg b{display:block;font-size:.72rem;margin-bottom:.2rem;color:var(--brown)}
+.site-ai-message-tools{display:flex;gap:.35rem;align-items:center;margin-top:.45rem;padding-top:.35rem;border-top:1px solid var(--line)}.site-ai-message-tools button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--surface,#fff);color:var(--brown);cursor:pointer}.site-ai-message-tools button:disabled{opacity:.45;cursor:not-allowed}
 .site-ai-msg iframe{width:100%;height:250px;border:1px solid var(--line);border-radius:9px;margin-top:.5rem;}
 .site-ai-images{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}.site-ai-images img{width:74px;height:65px;object-fit:cover;border-radius:8px;}
 .site-ai-citations{display:grid;gap:.2rem;margin-top:.4rem;font-size:.75rem}.site-ai-citations a{color:var(--flame);overflow-wrap:anywhere;}

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { json, sameOrigin, tooMany } from "@/lib/guard";
-import { generateJson, generateMultimodalText, generateSearchResponse } from "@/lib/ai/gemini";
+import { generateJson, generateMultimodalText, generateSearchResponse, generateText } from "@/lib/ai/gemini";
 import { effectivePrice } from "@/lib/pricing";
 import type { Product } from "@/lib/types";
 
@@ -182,12 +182,29 @@ ${removeContactDetails(last.content)}`;
       });
     }
 
-    const result = await generateJson<z.infer<typeof answerSchema>>({
-      system: SYSTEM,
-      prompt,
-      schema: answerSchema,
-      preferredModel: settings.ai.preferredModel
-    });
+    let result: z.infer<typeof answerSchema>;
+    try {
+      result = await generateJson<z.infer<typeof answerSchema>>({
+        system: SYSTEM,
+        prompt,
+        schema: answerSchema,
+        preferredModel: settings.ai.preferredModel
+      });
+    } catch {
+      // Fallback texte : une réponse conversationnelle reste possible même si le modèle
+      // ne respecte pas le JSON. La redirection de commande reste déterministe.
+      const fallbackReply = await generateText({ system: SYSTEM, prompt, preferredModel: settings.ai.preferredModel });
+      const orderIntent = /\b(?:commander|commande|je veux|je prends|je voudrais|prépare|prendre|acheter)\b/i.test(last.content);
+      const normalizedRequest = last.content.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const matched = orderIntent ? products.filter((product) => {
+        const normalizedName = product.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        return normalizedName.length >= 3 && normalizedRequest.includes(normalizedName);
+      }) : [];
+      if (matched.length === 1) {
+        return json({ reply: fallbackReply.slice(0, 3000), action: "prepare_order", productId: matched[0]._id.toString(), section: "restaurant" });
+      }
+      return json({ reply: fallbackReply.slice(0, 3000), action: "answer" });
+    }
 
     if (result.action === "prepare_order") {
       const product = products.find(

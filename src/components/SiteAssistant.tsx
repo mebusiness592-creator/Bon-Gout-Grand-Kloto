@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bot, ImagePlus, Mic, Send, X, Search } from "lucide-react";
+import { Bot, ImagePlus, Mic, Send, X, Search, Copy, Pencil, RotateCcw, Volume2 } from "lucide-react";
 
 type ImageData = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; preview: string; name: string };
 type Citation = { title: string; url: string };
 type Message = { role: "user" | "assistant"; content: string; images?: ImageData[]; imageSearchWidget?: string; citations?: Citation[] };
-type SpeechLike = { lang: string; interimResults: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
+type SpeechLike = { lang: string; interimResults: boolean; continuous?: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; isFinal?: boolean }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
 
 function formatInline(value: string) {
@@ -82,12 +82,14 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const speechRef = useRef<SpeechLike | null>(null);
+  const keepListening = useRef(false);
+  const finalSpeechCount = useRef(0);
   const [floatPosition, setFloatPosition] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const draggedRef = useRef(false);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, busy, open]);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error]);
-  useEffect(() => () => speechRef.current?.stop(), []);
+  useEffect(() => () => { keepListening.current = false; speechRef.current?.stop(); }, []);
   useEffect(() => {
     if (fullPage) return;
     const move = (event: PointerEvent) => {
@@ -108,15 +110,31 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   }
 
   function voice() {
-    if (listening) { speechRef.current?.stop(); return; }
+    if (listening) { keepListening.current = false; speechRef.current?.stop(); setListening(false); return; }
     const w = window as Window & { SpeechRecognition?: new () => SpeechLike; webkitSpeechRecognition?: new () => SpeechLike };
     const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Speech) { setError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre question."); return; }
-    const rec = new Speech(); rec.lang = "fr-FR"; rec.interimResults = false;
-    rec.onresult = (e) => { const value = Array.from(e.results).map((r) => r[0]?.transcript || "").join(" ").trim(); if (value) setInput((v) => `${v}${v ? " " : ""}${value}`); };
-    rec.onerror = () => { setError("La dictée n'a pas fonctionné. Réessayez."); setListening(false); };
-    rec.onend = () => { setListening(false); speechRef.current = null; };
-    speechRef.current = rec; setError(""); setListening(true); try { rec.start(); } catch { setListening(false); setError("Impossible de démarrer le microphone."); }
+    const rec = new Speech(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = true;
+    keepListening.current = true; finalSpeechCount.current = 0;
+    rec.onresult = (e) => {
+      const results = Array.from(e.results);
+      const finalized = results.slice(finalSpeechCount.current).filter((r) => r[0]?.isFinal).map((r) => r[0]?.transcript || "").join(" ").trim();
+      finalSpeechCount.current = results.filter((r) => r[0]?.isFinal).length;
+      if (finalized) setInput((v) => `${v}${v ? " " : ""}${finalized}`);
+    };
+    rec.onerror = () => { keepListening.current = false; setError("La dictée a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
+    rec.onend = () => {
+      if (keepListening.current) window.setTimeout(() => { if (keepListening.current && speechRef.current === rec) { finalSpeechCount.current = 0; try { rec.start(); } catch { keepListening.current = false; setListening(false); } } }, 250);
+      else { setListening(false); speechRef.current = null; }
+    };
+    speechRef.current = rec; setError(""); setListening(true); try { rec.start(); } catch { keepListening.current = false; setListening(false); setError("Impossible de démarrer le microphone."); }
+  }
+
+  function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setError("Copie impossible dans ce navigateur.")); }
+  function speakText(value: string) {
+    if (!("speechSynthesis" in window)) { setError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR"; window.speechSynthesis.speak(utterance);
   }
 
   async function addFiles(files: FileList | null) {
@@ -130,21 +148,28 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     setImages((old) => [...old, ...added].slice(0, 2)); if (fileRef.current) fileRef.current.value = "";
   }
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault(); const content = input.trim() || (images.length ? "Peux-tu examiner cette image et me renseigner ?" : "");
-    if ((!content && !images.length) || busy) return;
-    const next = [...messages, { role: "user" as const, content, ...(images.length ? { images } : {}) }];
+  async function sendMessage(content: string, baseMessages: Message[] = messages, messageImages: ImageData[] = images) {
+    const clean = content.trim() || (messageImages.length ? "Peux-tu examiner cette image et me renseigner ?" : "");
+    if ((!clean && !messageImages.length) || busy) return;
+    const next = [...baseMessages, { role: "user" as const, content: clean, ...(messageImages.length ? { images: messageImages } : {}) }];
     setMessages(next); setInput(""); setImages([]); setBusy(true); setError("");
     try {
       const recent = next.slice(-12);
       const r = await fetch("/api/ai/discover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: recent.map((m, i) => ({ role: m.role, content: m.content, ...(i === recent.length - 1 && m.images?.length ? { images: m.images.map(({ mimeType, data }) => ({ mimeType, data })) } : {}) })) }) });
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "L'assistant est momentanément indisponible.");
       setMessages((old) => [...old, { role: "assistant", content: String(d.reply || "Je n'ai pas de réponse pour le moment."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}) }]);
-      if (d.action === "prepare_order" && typeof d.productId === "string" && d.section === "restaurant") {
-        router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(content.slice(0, 1600))}`);
-      }
+      if (d.action === "prepare_order" && typeof d.productId === "string" && d.section === "restaurant") router.push(`/menu/${encodeURIComponent(d.productId)}?ai_request=${encodeURIComponent(clean.slice(0, 1600))}`);
     } catch (err) { setError(err instanceof Error ? err.message : "Connexion impossible. Réessayez."); }
     finally { setBusy(false); }
+  }
+  async function send(e: React.FormEvent) { e.preventDefault(); await sendMessage(input); }
+  function editMessage(index: number) {
+    const item = messages[index]; if (!item || item.role !== "user") return;
+    setMessages((old) => old.slice(0, index)); setInput(item.content); setError("");
+  }
+  async function retryMessage(index: number) {
+    const item = messages[index]; if (!item || item.role !== "user" || busy) return;
+    await sendMessage(item.content, messages.slice(0, index), item.images || []);
   }
 
   if (!fullPage && path === "/assistant") return null;
@@ -152,7 +177,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     <header className="site-ai-head"><div><strong>Assistant Bon Goût</strong><small>Questions, menu et renseignements</small></div>{!fullPage && <button type="button" aria-label="Fermer l'assistant" onClick={() => { setOpen(false); setMessages([]); setImages([]); setInput(""); setError(""); }}><X size={19}/></button>}</header>
     <div className="site-ai-messages" ref={scrollRef} aria-live="polite">
       {!messages.length && <div className="site-ai-welcome"><Bot size={25}/><strong>Bonjour ! Comment puis-je vous aider ?</strong><p>Demandez les plats disponibles, leurs prix, les options ou comment commander.</p></div>}
-      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}</article>)}
+      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}<div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={busy} onClick={() => void retryMessage(i)}><RotateCcw size={14}/></button></> : <button type="button" title="Écouter" aria-label="Lire la réponse à voix haute" onClick={() => speakText(m.content)}><Volume2 size={14}/></button>}</div></article>)}
       {busy && <p className="muted">Je prépare ma réponse…</p>}
     </div>
     {error && <div ref={errorRef} className="err" role="alert">{error}</div>}
