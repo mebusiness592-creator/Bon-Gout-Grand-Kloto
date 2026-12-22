@@ -239,7 +239,8 @@ export async function POST(req: NextRequest) {
       if ("error" in prepared) return json({ error: prepared.error }, 400);
       const updated = await db.collection("products").updateOne({ _id: productObjectId, section: "restaurant", draft: { $ne: true } }, { $set: prepared.doc });
       if (!updated.matchedCount) return json({ error: "Le plat n'a pas pu être modifié." }, 404);
-      return json({ ok: true, name: String(patch.name || product.name), changedFields: Object.keys(patch) });
+      const patchName = (patch as { name?: unknown }).name;
+      return json({ ok: true, name: String(patchName || product.name || ""), changedFields: Object.keys(patch) });
     }
     if (body.action === "analyze") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
