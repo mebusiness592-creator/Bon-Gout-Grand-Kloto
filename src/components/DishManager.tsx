@@ -12,8 +12,8 @@ type Mode = "variant" | "sauce" | "extra";
 type Form = {
   name: string; description: string; categoryIds: string[]; priceMin: string; priceMax: string; promoPrice: string;
   main: string; gallery: string[]; videos: string[];
-  variants: OptionItem[]; sauces: OptionItem[]; extras: OptionItem[]; others: OptionGroup[];
-  vMulti: boolean; sMulti: boolean; sReq: boolean; eMulti: boolean; eReq: boolean;
+  variants: OptionItem[]; sauces: OptionItem[]; extras: OptionItem[]; drinks: OptionItem[]; others: OptionGroup[];
+  vMulti: boolean; sMulti: boolean; sReq: boolean; eMulti: boolean; eReq: boolean; dMulti: boolean; dReq: boolean;
   requireMandatoryExtra: boolean; composedDishes: ComposedDish[]; portionFormatsEnabled: boolean; portionFormats: { id: string; name: string; price: number }[];
   mealTime: string; dailyPushReference: boolean; available: boolean; featured: boolean; homeFeatured: boolean;
 };
@@ -25,7 +25,8 @@ const isVideo = (u: string) => /\.(mp4|webm|mov)(\?.*)?$/i.test(u);
 function toForm(item?: Product): Form {
   const groups = item ? groupsOf(item) : [];
   const legacy = groups.find((g) => g.id === "legacy"); // anciennes « variantes »
-  const find = (r: string) => groups.find((g) => g.role === r)?.items || [];
+  const find = (r: string) => groups.find((g) => g.role === r && g.id !== "drinks")?.items || [];
+  const drinksGroup = groups.find((g) => g.id === "drinks" || g.label.toLocaleLowerCase() === "boissons");
   const hasVariants = find("variant").length > 0 || Boolean(legacy?.items.length);
   const imgs = item ? (item.images?.length ? item.images : item.imageUrl ? [item.imageUrl] : []) : [];
   const form: Form = {
@@ -34,11 +35,12 @@ function toForm(item?: Product): Form {
     main: imgs[0] || "", gallery: imgs.slice(1), videos: item?.videos || [],
     variants: find("variant").length ? find("variant") : (legacy ? legacy.items : []),
     sauces: find("sauce").map((i) => ({ ...i, free: i.free ?? typeof i.priceMin !== "number" })),
-    extras: find("extra").map((i) => ({ ...i, free: i.free === true })),
+    extras: find("extra").map((i) => ({ ...i, free: i.free === true })), drinks: (drinksGroup?.items || []).map((i) => ({ ...i, free: i.free === true })),
     others: groups.filter((g) => !g.role && g.id !== "legacy"),
     vMulti: item ? (item.allowMultipleVariants ?? true) : true,
     sMulti: groups.find((g) => g.role === "sauce")?.multiple ?? true, sReq: groups.find((g) => g.role === "sauce")?.required ?? false,
-    eMulti: groups.find((g) => g.role === "extra")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra")?.required ?? false,
+    eMulti: groups.find((g) => g.role === "extra" && g.id !== "drinks")?.multiple ?? true, eReq: groups.find((g) => g.role === "extra" && g.id !== "drinks")?.required ?? false,
+    dMulti: drinksGroup?.multiple ?? true, dReq: drinksGroup?.required ?? false,
     requireMandatoryExtra: item?.requireMandatoryExtra === true, composedDishes: item?.composedDishes || [], portionFormatsEnabled: Boolean(item?.portionFormats?.length), portionFormats: item?.portionFormats || [],
     mealTime: item?.mealTime || "", dailyPushReference: Boolean(item?.dailyPushReference), available: item ? item.available === true : true, featured: Boolean(item?.featured), homeFeatured: Boolean(item?.homeFeatured),
   };
@@ -135,7 +137,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     const t = setTimeout(() => errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
     return () => clearTimeout(t);
   }, [errTick]);
-  const secOf = (m: string): number | null => (/image principale/i.test(m) ? 2 : /^Variante/.test(m) ? 3 : /^Sauce/.test(m) ? 4 : /^Viande/.test(m) ? 5 : /plat composé|composition|recette/i.test(m) ? 6 : /nom du plat|prix minimum du plat|prix maximum doit/i.test(m) ? 1 : /sauce/i.test(m) ? 4 : null);
+  const secOf = (m: string): number | null => (/image principale/i.test(m) ? 2 : /^Variante/.test(m) ? 3 : /^Sauce/.test(m) ? 4 : /^Viande/.test(m) ? 5 : /boisson/i.test(m) ? 6 : /plat composé|composition|recette/i.test(m) ? 7 : /nom du plat|prix minimum du plat|prix maximum doit/i.test(m) ? 1 : /sauce/i.test(m) ? 4 : null);
   const catName = Object.fromEntries(categories.map((c) => [c._id, c.name]));
   const homeFeaturedCount = items.filter((it) => it.homeFeatured && it._id !== editId).length;
   const set = (patch: Partial<Form>) => setF((p) => (p ? { ...p, ...patch } : p));
@@ -159,6 +161,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     if (x.portionFormatsEnabled && (!x.portionFormats.length || x.portionFormats.some(v => !v.name.trim() || !Number.isInteger(v.price) || v.price < 0))) return "Vérifiez les noms et prix des formats de portions du plat.";
     for (const it of x.sauces) { const e = rng(it, it.free === false, "Sauce"); if (e) return e; }
     for (const it of x.extras) { const e = rng(it, it.free !== true, "Viande / poisson / accompagnement"); if (e) return e; }
+    for (const it of x.drinks) { const e = rng(it, it.free !== true, "Boisson"); if (e) return e; }
     if (x.requireMandatoryExtra && !x.extras.some((it) => it.requiredForOrder)) return "Cochez au moins un accompagnement obligatoire dans la section 5.";
     for (const d of x.composedDishes) {
       if (d.name.trim().length < 2) return "Donnez un nom à chaque plat déjà composé.";
@@ -188,7 +191,8 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
     const groups: OptionGroup[] = [];
     if (f.variants.length) groups.push({ id: "variants", label: "Variantes", role: "variant", required: true, multiple: f.vMulti, items: clean(f.variants) });
     if (f.sauces.length) groups.push({ id: "sauces", label: "Sauces", role: "sauce", required: f.sReq, multiple: f.sMulti, items: clean(f.sauces).map((i) => (i.free !== false ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false })) });
-    if (f.extras.length) groups.push({ id: "extras", label: "Viandes, poissons et accompagnements", role: "extra", required: f.eReq, multiple: f.eMulti, items: clean(f.extras).map((i) => i.free === true ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false }) });
+    if (f.extras.length) groups.push({ id: "extras", label: "Viande, poisson", role: "extra", required: f.eReq, multiple: f.eMulti, items: clean(f.extras).map((i) => i.free === true ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false }) });
+    if (f.drinks.length) groups.push({ id: "drinks", label: "Boissons", role: "extra", required: f.dReq, multiple: f.dMulti, items: clean(f.drinks).map((i) => i.free === true ? { ...i, free: true, priceMin: null, priceMax: null } : { ...i, free: false }) });
     groups.push(...f.others.map((g) => ({ ...g, label: g.label.trim(), items: g.items.filter((x) => x.label.trim()).map((x) => ({ ...x, label: x.label.trim() })) })).filter((g) => g.label && g.items.length));
     const mn = num(f.priceMin) as number, mx = num(f.priceMax);
     const body = {
@@ -311,12 +315,17 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 <ItemsEditor mode="sauce" items={f.sauces} onChange={(v) => set({ sauces: v })} addLabel="Ajouter une sauce" />
               </Section>
 
-              <Section n={5} force={errSec === 5 ? errTick : 0} title="Viandes, poissons et accompagnements" hint="Le client en choisit plusieurs et saisit le montant de chacun" count={f.extras.length} open={f.extras.length > 0}>
+              <Section n={5} force={errSec === 5 ? errTick : 0} title="Accompagnements (viandes et poissons)" hint="Ajoutez les viandes et poissons proposés au client" count={f.extras.length} open={f.extras.length > 0}>
                 <GroupRules idp="ge" multi={f.eMulti} req={f.eReq} onMulti={(v) => set({ eMulti: v })} onReq={(v) => set({ eReq: v })} />
                 <ItemsEditor mode="extra" items={f.extras} onChange={(v) => set({ extras: v })} addLabel="Ajouter un élément" mandatoryEnabled={f.requireMandatoryExtra} />
               </Section>
 
-              <Section n={6} force={errSec === 6 ? errTick : 0} title="Plats déjà composés et options avancées" hint="Préparez des recettes complètes que le client pourra commander directement" count={f.composedDishes.length || undefined} open={f.composedDishes.length > 0}>
+              <Section n={6} force={errSec === 6 ? errTick : 0} title="Accompagnements (boissons)" hint="Ajoutez les boissons proposées avec ce plat" count={f.drinks.length} open={f.drinks.length > 0}>
+                <GroupRules idp="gd" multi={f.dMulti} req={f.dReq} onMulti={(v) => set({ dMulti: v })} onReq={(v) => set({ dReq: v })} />
+                <ItemsEditor mode="extra" items={f.drinks} onChange={(v) => set({ drinks: v })} addLabel="Ajouter une boisson" />
+              </Section>
+
+              <Section n={7} force={errSec === 7 ? errTick : 0} title="Plats déjà composés et options avancées" hint="Préparez des recettes complètes que le client pourra commander directement" count={f.composedDishes.length || undefined} open={f.composedDishes.length > 0}>
                 <div style={{ padding: ".8rem", border: "1px solid var(--line)", borderRadius: 14, background: "#fffdf9", marginTop: ".7rem" }}>
                   <h4 style={{ margin: "0 0 .3rem" }}>Plats déjà composés par le restaurant</h4>
                   <p className="muted" style={{ margin: "0 0 .6rem" }}>Créez des recettes complètes à partir de « {f.name.trim() || "ce plat"} », avec leurs éléments et leur prix final. Le client pourra choisir directement une recette préparée à l'avance par le restaurant.</p>

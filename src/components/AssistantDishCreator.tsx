@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageUploader } from "./ImageUploader";
-import { ImagePlus, Mic, MicOff, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2 } from "lucide-react";
+import { ImagePlus, Mic, MicOff, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2, Pause, Play, Square } from "lucide-react";
 
 type Draft = { form: Record<string, unknown>; missing: string[]; name: string; categories?: string[] };
 type Analysis = { dishes: Draft[]; questions: string[]; missingFields: string[] };
+type RetouchPreview = { productId: string; name: string; changedFields: string[]; before: Record<string, unknown>; after: Record<string, unknown>; patch: Record<string, unknown> };
 type ChatImage = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; dataUrl: string; name: string };
 type Citation = { title: string; url: string };
 type ImageCandidate = { title: string; url: string };
@@ -17,7 +18,7 @@ type SpeechRecognitionLike = { lang: string; interimResults: boolean; continuous
 
 export function AssistantDishCreator({ initialStatus }: { initialStatus: Status }) {
   const router = useRouter();
-  const [workspace, setWorkspace] = useState<"create" | "chat">("create");
+  const [workspace, setWorkspace] = useState<"create" | "chat" | "edit">("create");
   const [source, setSource] = useState("");
   const [answers, setAnswers] = useState("");
   const [result, setResult] = useState<Analysis | null>(null);
@@ -35,15 +36,23 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   const [imageTargetProductId, setImageTargetProductId] = useState("");
   const [imageImportBusy, setImageImportBusy] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState("");
-  const [existingProducts, setExistingProducts] = useState<{ id: string; name: string; available: boolean }[]>([]);
+  const [existingProducts, setExistingProducts] = useState<{ id: string; name: string; available: boolean; images?: string[]; imageUrl?: string }[]>([]);
   const [editProductId, setEditProductId] = useState("");
   const [editInstruction, setEditInstruction] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+  const [editPreview, setEditPreview] = useState<RetouchPreview | null>(null);
+  const [editDiagnosis, setEditDiagnosis] = useState("");
+  const [pendingExistingImageUrl, setPendingExistingImageUrl] = useState("");
+  const [pendingExistingProductId, setPendingExistingProductId] = useState("");
   const [listening, setListening] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const keepRecognitionOpen = useRef(false);
   const finalRecognitionCount = useRef(0);
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [speechPlaying, setSpeechPlaying] = useState(false);
+  const [speechPaused, setSpeechPaused] = useState(false);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const chatNoticeRef = useRef<HTMLDivElement>(null);
@@ -55,7 +64,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       if (r.ok && Array.isArray(d.products)) setExistingProducts(d.products);
     }).catch(() => undefined);
   }, []);
-  useEffect(() => () => { keepRecognitionOpen.current = false; recognitionRef.current?.stop(); }, []);
+  useEffect(() => () => { keepRecognitionOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); recognitionRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
   useEffect(() => { if (error || message) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error, message]);
   useEffect(() => { if (chatError) chatNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [chatError]);
 
@@ -73,17 +82,41 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     } catch { setError("Connexion impossible avec le serveur. Réessayez."); }
     finally { setBusy(false); }
   }
+  async function diagnoseExistingDish() {
+    if (!editProductId || editInstruction.trim().length < 4 || editBusy) return;
+    setEditBusy(true); setError(""); setEditDiagnosis(""); setMessage("");
+    try {
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "diagnose", productId: editProductId, instruction: editInstruction }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Analyse impossible.");
+      setEditDiagnosis(String(d.diagnosis || "Aucun diagnostic retourné."));
+    } catch (error) { setError(error instanceof Error ? error.message : "Analyse impossible."); }
+    finally { setEditBusy(false); }
+  }
+
   async function modifyExistingDish() {
     if (!editProductId || editInstruction.trim().length < 4 || editBusy) return;
+    setEditBusy(true); setError(""); setMessage(""); setEditPreview(null);
+    try {
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "previewUpdate", productId: editProductId, instruction: editInstruction }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Analyse de retouche impossible.");
+      setEditPreview(d as RetouchPreview);
+      setMessage("Aperçu prêt. Aucune modification n'a encore été enregistrée.");
+    } catch (error) { setError(error instanceof Error ? error.message : "Retouche impossible."); }
+    finally { setEditBusy(false); }
+  }
+
+  async function confirmExistingDishUpdate() {
+    if (!editPreview || editBusy) return;
     setEditBusy(true); setError(""); setMessage("");
     try {
-      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", productId: editProductId, instruction: editInstruction }) });
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "commitUpdate", productId: editPreview.productId, patch: editPreview.patch }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Retouche impossible.");
-      setMessage(`Le plat « ${d.name || "sélectionné"} » a été retouché. Champs modifiés : ${(d.changedFields || []).join(", ")}.`);
-      setEditInstruction("");
-      router.refresh();
-    } catch (error) { setError(error instanceof Error ? error.message : "Retouche impossible."); }
+      if (!r.ok) throw new Error(d.error || "Enregistrement des retouches impossible.");
+      setMessage(`Le plat « ${d.name || "sélectionné"} » a été modifié. Champs enregistrés : ${(d.changedFields || []).join(", ")}.`);
+      setEditPreview(null); setEditInstruction(""); router.refresh();
+    } catch (error) { setError(error instanceof Error ? error.message : "Enregistrement impossible."); }
     finally { setEditBusy(false); }
   }
 
@@ -118,7 +151,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   }
 
   function toggleVoice() {
-    if (listening) { keepRecognitionOpen.current = false; recognitionRef.current?.stop(); setListening(false); return; }
+    if (listening) { keepRecognitionOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); recognitionRef.current?.stop(); setListening(false); return; }
     const w = window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
     const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Speech) { setChatError("La saisie vocale n'est pas prise en charge par ce navigateur. Vous pouvez utiliser le clavier ou un navigateur compatible."); return; }
@@ -130,11 +163,13 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       const spoken = results.slice(finalRecognitionCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
       finalRecognitionCount.current = results.filter((item) => item[0]?.isFinal).length;
       if (spoken) setChatInput((current) => `${current}${current ? " " : ""}${spoken}`);
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(() => { keepRecognitionOpen.current = false; recognition.stop(); setListening(false); }, 2000);
     };
-    recognition.onerror = () => { keepRecognitionOpen.current = false; setChatError("La reconnaissance vocale a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
+    recognition.onerror = () => { if (silenceTimer.current) clearTimeout(silenceTimer.current); keepRecognitionOpen.current = false; setChatError("La reconnaissance vocale a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
     recognition.onend = () => {
       if (keepRecognitionOpen.current) window.setTimeout(() => { if (keepRecognitionOpen.current && recognitionRef.current === recognition) { finalRecognitionCount.current = 0; try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); } } }, 250);
-      else { setListening(false); recognitionRef.current = null; }
+      else { if (silenceTimer.current) clearTimeout(silenceTimer.current); setListening(false); recognitionRef.current = null; }
     };
     recognitionRef.current = recognition; setChatError(""); setListening(true);
     try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); recognitionRef.current = null; setChatError("Impossible de démarrer le microphone."); }
@@ -143,8 +178,21 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setChatError("Copie impossible dans ce navigateur.")); }
   function speakText(value: string) {
     if (!("speechSynthesis" in window)) { setChatError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
+    if (utteranceRef.current?.text === value && window.speechSynthesis.paused) {
+      window.speechSynthesis.resume(); setSpeechPaused(false); setSpeechPlaying(true); return;
+    }
+    if (utteranceRef.current?.text === value && window.speechSynthesis.speaking) {
+      window.speechSynthesis.pause(); setSpeechPaused(true); return;
+    }
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR"; window.speechSynthesis.speak(utterance);
+    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR";
+    utterance.onstart = () => { setSpeechPlaying(true); setSpeechPaused(false); };
+    utterance.onend = utterance.onerror = () => { setSpeechPlaying(false); setSpeechPaused(false); utteranceRef.current = null; };
+    utteranceRef.current = utterance; window.speechSynthesis.speak(utterance);
+  }
+  function stopSpeech() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    utteranceRef.current = null; setSpeechPlaying(false); setSpeechPaused(false);
   }
 
   async function importCandidate(url: string) {
@@ -156,12 +204,11 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       setImageUrlInput("");
       if (imageTargetProductId) {
         setPendingDraftImage("");
-        const update = await fetch(`/api/admin/plats/${encodeURIComponent(imageTargetProductId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images: [data.url] }) });
-        const updateData = await update.json().catch(() => ({}));
-        if (!update.ok) throw new Error(updateData.error || "L'image a été importée, mais le plat n'a pas pu être mis à jour.");
-        setMessage("Image importée dans Cloudinary et associée au plat existant.");
+        setPendingExistingImageUrl(data.url);
+        setPendingExistingProductId(imageTargetProductId);
+        setMessage("Image importée dans Cloudinary. Vérifiez l'aperçu avant de remplacer l'image principale.");
         setImageTargetProductId("");
-        router.refresh();
+        setWorkspace("edit");
       } else {
         setPendingDraftImage(data.url);
         setResult((current) => current ? { ...current, dishes: current.dishes.map((dish, index) => index === imageTargetIndex ? { ...dish, form: { ...dish.form, main: data.url } } : dish) } : current);
@@ -172,6 +219,22 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     } catch (error) {
       setChatError(error instanceof Error ? error.message : "Importation impossible.");
     } finally { setImageImportBusy(false); }
+  }
+
+  async function confirmExistingImage() {
+    if (!pendingExistingImageUrl || !pendingExistingProductId || imageImportBusy) return;
+    const product = existingProducts.find((item) => item.id === pendingExistingProductId);
+    const oldImages = product?.images?.length ? product.images : product?.imageUrl ? [product.imageUrl] : [];
+    const images = [pendingExistingImageUrl, ...oldImages.filter((url) => url !== pendingExistingImageUrl)].slice(0, 8);
+    setImageImportBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/admin/plats/${encodeURIComponent(pendingExistingProductId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ images }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Impossible d'enregistrer l'image.");
+      setMessage("Nouvelle image principale enregistrée. Les anciennes images ont été conservées dans la galerie.");
+      setPendingExistingImageUrl(""); setPendingExistingProductId(""); router.refresh();
+    } catch (error) { setError(error instanceof Error ? error.message : "Enregistrement de l'image impossible."); }
+    finally { setImageImportBusy(false); }
   }
 
   function setDraftImage(index: number, urls: string[]) {
@@ -213,6 +276,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap" }}>
         <button type="button" className={`btn ${workspace === "create" ? "btn-primary" : "btn-light"}`} onClick={() => setWorkspace("create")}><Utensils size={17} /> Création de plats</button>
         <button type="button" className={`btn ${workspace === "chat" ? "btn-primary" : "btn-light"}`} onClick={() => setWorkspace("chat")}><Sparkles size={17} /> Discussion générale</button>
+        <button type="button" className={`btn ${workspace === "edit" ? "btn-primary" : "btn-light"}`} onClick={() => setWorkspace("edit")}><Pencil size={17} /> Retouche de plat existant</button>
       </div>
     </section>
 
@@ -228,7 +292,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
           {m.imageSearchWidget ? <div style={{ marginTop: ".7rem", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "#fff" }}><div style={{ padding: ".45rem .65rem", fontSize: ".76rem", fontWeight: 800, borderBottom: "1px solid var(--line)" }}>Images trouvées par Google</div><iframe title="Images trouvées dans la recherche Google" srcDoc={m.imageSearchWidget} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" style={{ display: "block", width: "100%", height: 390, border: 0, background: "#fff" }} /></div> : null}
           {m.citations?.length ? <div style={{ display: "grid", gap: ".2rem", marginTop: ".6rem", fontSize: ".78rem" }}><strong>Sources consultées</strong>{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--flame)", overflowWrap: "anywhere" }}>{c.title}</a>)}</div> : null}
           {m.imageCandidates?.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", gap: ".5rem", marginTop: ".6rem" }}><strong style={{ gridColumn: "1 / -1" }}>Images trouvées — choisissez celle à importer</strong>{m.imageCandidates.map((candidate) => <div key={candidate.url} style={{ border: "1px solid var(--line)", borderRadius: 9, padding: ".35rem" }}><img src={candidate.url} alt={candidate.title} loading="lazy" style={{ width: "100%", height: 95, objectFit: "cover", borderRadius: 6 }} /><small>{candidate.title}</small><button type="button" className="btn btn-light btn-sm" disabled={imageImportBusy} onClick={() => void importCandidate(candidate.url)}>{imageImportBusy ? "Import…" : "Utiliser cette image"}</button></div>)}</div> : null}
-          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <button type="button" title="Écouter" aria-label="Lire la réponse à voix haute" onClick={() => speakText(m.content)}><Volume2 size={14}/></button>}</div>
+          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Mettre en pause" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Mettre en pause la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speakText(m.content)}>{speechPlaying && !speechPaused ? <Pause size={14}/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button>{speechPlaying && <button type="button" title="Arrêter la lecture" aria-label="Arrêter la lecture" onClick={stopSpeech}><Square size={14}/></button>}</>}</div>
         </div>)}
         {chatBusy && <p className="muted">Gemini prépare sa réponse…</p>}
       </div>
@@ -248,7 +312,40 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         </div>
         <small className="muted">Images JPG, PNG ou WebP · 1,4 Mo maximum chacune · 2 images par message. La recherche peut dépendre des droits et quotas de votre compte Google AI.</small>
       </form>
-    </section> : <>
+    </section> : workspace === "edit" ? <>
+      <section className="panel" style={{ display: "grid", gap: ".65rem" }}>
+        <h2 style={{ margin: 0 }}>Retoucher un plat existant avec l'IA</h2>
+        <p className="muted" style={{ margin: 0 }}>Choisissez un plat déjà enregistré, puis décrivez précisément les changements à effectuer. L'IA conserve les options qui ne sont pas concernées.</p>
+        <label htmlFor="ai-edit-product">Plat à retoucher</label>
+        <select id="ai-edit-product" value={editProductId} onChange={(e) => setEditProductId(e.target.value)}>
+          <option value="">Sélectionner un plat…</option>
+          {existingProducts.map((item) => <option key={item.id} value={item.id}>{item.name}{item.available ? " · visible" : " · désactivé"}</option>)}
+        </select>
+        <label htmlFor="ai-edit-instruction">Retouches souhaitées</label>
+        <textarea id="ai-edit-instruction" rows={3} value={editInstruction} onChange={(e) => setEditInstruction(e.target.value)} placeholder="Ex. : change la description, ajoute une variante, corrige le prix de la sauce…" />
+        <button type="button" className="btn btn-primary" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void modifyExistingDish()}>{editBusy ? "Préparation de l’aperçu…" : "Préparer l’aperçu des retouches"}</button>
+        <button type="button" className="btn btn-light" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void diagnoseExistingDish()}>{editBusy ? "Analyse…" : "Analyser sans modifier"}</button>
+        {editDiagnosis && <div style={{ padding: ".8rem", border: "1px solid var(--line)", borderRadius: 10, whiteSpace: "pre-wrap" }}><strong>Diagnostic — aucune modification effectuée</strong><p style={{ marginBottom: 0 }}>{editDiagnosis}</p></div>}
+        <button type="button" className="btn btn-light btn-sm" disabled={!editProductId} onClick={() => { setImageTargetProductId(editProductId); setSearchEnabled(true); setChatInput(`Recherche plusieurs images réutilisables correspondant exactement au plat « ${existingProducts.find((item) => item.id === editProductId)?.name || "sélectionné"} » afin que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher une image pour ce plat</button>
+        {pendingExistingImageUrl && <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: ".7rem", display: "grid", gap: ".5rem" }}>
+          <strong>Aperçu de la nouvelle image principale</strong><img src={pendingExistingImageUrl} alt="Nouvelle image proposée" style={{ width: 180, height: 130, objectFit: "cover", borderRadius: 8 }} />
+          <p className="muted" style={{ margin: 0 }}>L'image actuelle sera déplacée dans la galerie. Les autres photos seront conservées.</p>
+          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}><button type="button" className="btn btn-primary" disabled={imageImportBusy} onClick={() => void confirmExistingImage()}>{imageImportBusy ? "Enregistrement…" : "Confirmer cette image"}</button><button type="button" className="btn btn-light" onClick={() => { setPendingExistingImageUrl(""); setPendingExistingProductId(""); }}>Annuler</button></div>
+        </div>}
+        {editPreview && <div style={{ marginTop: ".8rem", padding: ".9rem", border: "1px solid var(--line)", borderRadius: 12, display: "grid", gap: ".6rem" }}>
+          <h3 style={{ margin: 0 }}>Aperçu des modifications — {editPreview.name}</h3>
+          <p className="muted" style={{ margin: 0 }}>Rien n'est encore enregistré. Vérifiez chaque ancienne et nouvelle valeur avant de confirmer.</p>
+          {editPreview.changedFields.map((field) => <div key={field} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".5rem" }}>
+            <div><strong>Avant · {field}</strong><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--surface)", padding: ".6rem", borderRadius: 8 }}>{JSON.stringify(editPreview.before[field], null, 2) ?? "null"}</pre></div>
+            <div><strong>Après · {field}</strong><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--surface)", padding: ".6rem", borderRadius: 8 }}>{JSON.stringify(editPreview.after[field], null, 2) ?? "null"}</pre></div>
+          </div>)}
+          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primary" disabled={editBusy} onClick={() => void confirmExistingDishUpdate()}>{editBusy ? "Enregistrement…" : "Confirmer et enregistrer"}</button>
+            <button type="button" className="btn btn-light" disabled={editBusy} onClick={() => setEditPreview(null)}>Annuler l'aperçu</button>
+          </div>
+        </div>}
+      </section>
+    </> : <>
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Créer des plats avec Gemini</h2>
         <p className="muted">Décrivez un ou plusieurs plats. L'assistant répartit les informations dans les champs du formulaire actuel. Il ne fabrique pas de prix ni d'options ; il peut rédiger une description neutre si elle manque.</p>
@@ -270,19 +367,6 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         </div> : null}
         <button type="button" className="btn btn-primary" style={{ marginTop: ".8rem" }} disabled={busy || !source.trim()} onClick={analyze}>{busy ? "Analyse en cours…" : result ? "Analyser à nouveau avec les précisions" : "Analyser le texte"}</button>
       </section>
-      <section className="panel" style={{ display: "grid", gap: ".65rem" }}>
-        <h2 style={{ margin: 0 }}>Retoucher un plat existant avec l'IA</h2>
-        <p className="muted" style={{ margin: 0 }}>Choisissez un plat déjà enregistré, puis décrivez précisément les changements à effectuer. L'IA conserve les options qui ne sont pas concernées.</p>
-        <label htmlFor="ai-edit-product">Plat à retoucher</label>
-        <select id="ai-edit-product" value={editProductId} onChange={(e) => setEditProductId(e.target.value)}>
-          <option value="">Sélectionner un plat…</option>
-          {existingProducts.map((item) => <option key={item.id} value={item.id}>{item.name}{item.available ? " · visible" : " · désactivé"}</option>)}
-        </select>
-        <label htmlFor="ai-edit-instruction">Retouches souhaitées</label>
-        <textarea id="ai-edit-instruction" rows={3} value={editInstruction} onChange={(e) => setEditInstruction(e.target.value)} placeholder="Ex. : change la description, ajoute une variante, corrige le prix de la sauce…" />
-        <button type="button" className="btn btn-primary" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void modifyExistingDish()}>{editBusy ? "Retouche en cours…" : "Appliquer les retouches"}</button>
-        <button type="button" className="btn btn-light btn-sm" disabled={!editProductId} onClick={() => { setImageTargetProductId(editProductId); setSearchEnabled(true); setChatInput(`Recherche plusieurs images réutilisables correspondant exactement au plat « ${existingProducts.find((item) => item.id === editProductId)?.name || "sélectionné"} » afin que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher une image pour ce plat</button>
-      </section>
       {result && <section className="panel">
         <h2 style={{ marginTop: 0 }}>Récapitulatif avant création</h2>
         <p className="muted">Vérifiez les informations reconnues. Vous pouvez choisir ou importer une image principale pour chaque brouillon ; les vidéos pourront être ajoutées ensuite.</p>
@@ -292,6 +376,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
           {Array.isArray(d.form.variants) && d.form.variants.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Variantes :</strong> {(d.form.variants as { label?: string; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.priceMin ?? "prix à compléter"}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA)`).join(" · ")}</p>}
           {Array.isArray(d.form.sauces) && d.form.sauces.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Sauces :</strong> {(d.form.sauces as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuite" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
           {Array.isArray(d.form.extras) && d.form.extras.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Viandes / poissons / accompagnements :</strong> {(d.form.extras as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuit" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
+          {Array.isArray(d.form.drinks) && d.form.drinks.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Boissons :</strong> {(d.form.drinks as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuite" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
           <small className="muted">Image principale : {typeof d.form.main === "string" && d.form.main ? "sélectionnée" : "à sélectionner"}. Vidéos : à ajouter ultérieurement.</small>
           {d.missing.length > 0 && <div style={{ marginTop: ".5rem", color: "#92400e" }}><strong>À compléter :</strong><ul>{d.missing.map((m, j) => <li key={j}>{m}</li>)}</ul></div>}
         </article>)}

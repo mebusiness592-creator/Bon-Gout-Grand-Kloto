@@ -267,30 +267,46 @@ export async function generateSearchResponse(input: { prompt: string; images?: G
     { type: "text", text: input.prompt },
     ...(input.images || []).map((image) => ({ type: "image", mime_type: image.mimeType, data: image.data })),
   ];
-  let response: Response;
+  let raw = "";
+  let successful = false;
+  let lastStatus = 0;
+  let lastDetail = "";
+  let searchModels = [model];
   try {
-    response = await fetch(`${API}/interactions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      cache: "no-store",
-      signal: AbortSignal.timeout(45_000),
-      body: JSON.stringify({
-        model,
-        input: requestInput,
-        tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }],
-        response_format: [{ type: "text" }],
-      }),
-    });
-  } catch {
-    throw new AiUnavailableError("La recherche Gemini n'a pas pu être contactée. Réessayez.");
-  }
-  const raw = await response.text();
-  if (!response.ok) {
-    let detail = raw.slice(0, 1600);
-    try { detail = String((JSON.parse(raw) as { error?: { message?: string } }).error?.message || detail); } catch { /* réponse non JSON */ }
+    const discovered = await discoverModels().catch(() => []);
+    searchModels = [...new Set([model, ...discovered.filter((name) => !/(lite|preview|exp)/i.test(name))])];
+  } catch { /* Le modèle de recherche principal reste essayé. */ }
+  for (const candidate of searchModels.slice(0, 5)) {
+    let response: Response;
+    try {
+      response = await fetch(`${API}/interactions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        cache: "no-store",
+        signal: AbortSignal.timeout(45_000),
+        body: JSON.stringify({
+          model: candidate,
+          input: requestInput,
+          tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }],
+          response_format: [{ type: "text" }],
+        }),
+      });
+    } catch {
+      lastDetail = "La recherche Gemini n'a pas pu être contactée.";
+      continue;
+    }
+    raw = await response.text();
+    if (response.ok) { successful = true; break; }
+    lastStatus = response.status;
+    lastDetail = raw.slice(0, 1600);
+    try { lastDetail = String((JSON.parse(raw) as { error?: { message?: string } }).error?.message || lastDetail); } catch { /* réponse non JSON */ }
     if (response.status === 401 || response.status === 403) throw new AiConfigError("La clé Gemini ne permet pas d'utiliser la recherche web et images. Vérifiez les accès et le niveau de facturation de votre projet Google AI.");
-    if (response.status === 429) throw new AiQuotaError("Le quota de recherche Gemini est atteint. Réessayez plus tard.");
-    throw new AiUnavailableError(`Recherche Gemini indisponible : ${detail.slice(0, 500)}`);
+    // Un quota ou une indisponibilité sur un modèle ne bloque pas les modèles de secours.
+    if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
+  }
+  if (!successful) {
+    if (lastStatus === 429) throw new AiQuotaError("Le quota de recherche est atteint sur les modèles configurés. Réessayez plus tard.");
+    throw new AiUnavailableError(`Recherche web et images indisponible : ${lastDetail.slice(0, 500) || "aucun modèle de recherche disponible."}`);
   }
   const data = JSON.parse(raw) as {
     steps?: { type?: string; result?: { search_suggestions?: string }[]; content?: { type?: string; text?: string; annotations?: { type?: string; title?: string; url?: string }[] }[] }[];

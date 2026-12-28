@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, ShoppingBasket, Mic } from "lucide-react";
+import { Check, ShoppingBasket, Mic, MicOff } from "lucide-react";
 import { useCart, type CartOption } from "./CartProvider";
 import { Slides } from "./Slides";
 import type { OptionGroup, OptionItem, Product } from "@/lib/types";
@@ -40,6 +40,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
   const speechRef = useRef<ProductSpeechRecognition | null>(null);
   const keepMicOpen = useRef(false);
   const finalProductSpeechCount = useRef(0);
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialAiProcessed = useRef(false);
   const aiNoticeRef = useRef<HTMLDivElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
@@ -62,7 +63,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     : currentStep?.id.startsWith("group:") ? "Choisissez les éléments souhaités, puis passez à l'étape suivante."
     : "Suivez les étapes pour composer votre plat.";
 
-  useEffect(() => () => { keepMicOpen.current = false; speechRef.current?.stop(); }, []);
+  useEffect(() => () => { keepMicOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); }, []);
   useEffect(() => { if (aiError || aiMessage) aiNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [aiError, aiMessage]);
   useEffect(() => { if (done) successRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [done]);
 
@@ -190,7 +191,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     const browser = window as SpeechWindow;
     const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!Speech) { setAiError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre demande."); return; }
-    if (micListening) { keepMicOpen.current = false; speechRef.current?.stop(); setMicListening(false); return; }
+    if (micListening) { keepMicOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); setMicListening(false); return; }
     const recognition = new Speech(); speechRef.current = recognition;
     keepMicOpen.current = true; finalProductSpeechCount.current = 0;
     recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
@@ -199,12 +200,14 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
       const transcript = results.slice(finalProductSpeechCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
       finalProductSpeechCount.current = results.filter((item) => item[0]?.isFinal).length;
       if (transcript) setAiText((previous) => previous ? `${previous.replace(/\s+$/, "")} ${transcript}` : transcript);
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(() => { keepMicOpen.current = false; recognition.stop(); setMicListening(false); }, 2000);
     };
-    recognition.onerror = () => { keepMicOpen.current = false; setAiError("La dictée vocale a rencontré un problème. Vous pouvez relancer le microphone."); setMicListening(false); };
+    recognition.onerror = () => { if (silenceTimer.current) clearTimeout(silenceTimer.current); keepMicOpen.current = false; setAiError("La dictée vocale a rencontré un problème. Vous pouvez relancer le microphone."); setMicListening(false); };
     recognition.onend = () => {
       if (keepMicOpen.current) {
         window.setTimeout(() => { if (keepMicOpen.current && speechRef.current === recognition) { finalProductSpeechCount.current = 0; try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); } } }, 250);
-      } else { setMicListening(false); speechRef.current = null; }
+      } else { if (silenceTimer.current) clearTimeout(silenceTimer.current); setMicListening(false); speechRef.current = null; }
     };
     setAiError(""); setMicListening(true); try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); setAiError("Impossible de démarrer le microphone."); }
   }
@@ -308,7 +311,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
           <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
           <textarea rows={2} maxLength={1600} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
           <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".35rem" }}>
-            <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}><Mic size={16} /> {micListening ? "Écoute en cours…" : "Dicter"}</button>
+            <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}>{micListening ? <MicOff size={16} /> : <Mic size={16} />} {micListening ? "Arrêter le micro" : "Dicter"}</button>
             <button type="button" className="btn btn-primary btn-sm" disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}>{aiBusy ? "Compréhension…" : "Comprendre et sélectionner"}</button>
           </div>
           {(aiError || aiMessage) && <div ref={aiNoticeRef}>{aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}</div>}

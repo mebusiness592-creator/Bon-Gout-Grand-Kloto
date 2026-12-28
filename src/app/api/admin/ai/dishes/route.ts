@@ -5,7 +5,7 @@ import { getDb, oid } from "@/lib/db";
 import { guard, json } from "@/lib/guard";
 import { getSettings } from "@/lib/settings";
 import { prepare, RESOURCES } from "@/lib/resources";
-import { consumeAiQuota, generateJson } from "@/lib/ai/gemini";
+import { consumeAiQuota, generateJson, generateText } from "@/lib/ai/gemini";
 
 const itemSchema = z.object({
   label: z.string().max(80).default(""), description: z.string().max(600).default(""),
@@ -16,9 +16,9 @@ const itemSchema = z.object({
 const aiDishSchema = z.object({
   name: z.string().max(120).default(""), description: z.string().max(2000).default(""), categoryNames: z.array(z.string().max(80)).max(10).default([]),
   priceMin: z.string().max(20).regex(/^\d*$/).default(""), priceMax: z.string().max(20).regex(/^\d*$/).default(""), promoPrice: z.string().max(20).regex(/^\d*$/).default(""),
-  variants: z.array(itemSchema).max(12).default([]), sauces: z.array(itemSchema).max(40).default([]), extras: z.array(itemSchema).max(40).default([]),
+  variants: z.array(itemSchema).max(12).default([]), sauces: z.array(itemSchema).max(40).default([]), extras: z.array(itemSchema).max(40).default([]), drinks: z.array(itemSchema).max(40).default([]),
   others: z.array(z.object({ label: z.string().max(60), required: z.boolean().default(false), multiple: z.boolean().default(false), items: z.array(itemSchema).min(1).max(40) })).max(10).default([]),
-  vMulti: z.boolean().default(true), sMulti: z.boolean().default(true), sReq: z.boolean().default(false), eMulti: z.boolean().default(true), eReq: z.boolean().default(false),
+  vMulti: z.boolean().default(true), sMulti: z.boolean().default(true), sReq: z.boolean().default(false), eMulti: z.boolean().default(true), eReq: z.boolean().default(false), dMulti: z.boolean().default(true), dReq: z.boolean().default(false),
   requireMandatoryExtra: z.boolean().default(false),
   portionFormats: z.array(z.object({ name: z.string().max(60), price: z.number().int().min(0).max(100_000_000).nullable().default(null) })).max(30).default([]),
   composedDishes: z.array(z.object({ name: z.string().max(100), description: z.string().max(600).default(""), price: z.number().int().min(0).max(100_000_000).default(0), components: z.array(z.string().max(100)).max(20).default([]) })).max(20).default([]),
@@ -31,9 +31,9 @@ const draftItemSchema = z.object({ id: z.string().min(1).max(40), label: z.strin
 const draftFormSchema = z.object({
   name: z.string().max(120), description: z.string().max(2000), categoryIds: z.array(z.string().length(24)).max(10), priceMin: z.string().max(20), priceMax: z.string().max(20), promoPrice: z.string().max(20),
   main: z.string().max(600), gallery: z.array(z.string().max(600)).max(7), videos: z.array(z.string().max(600)).max(4),
-  variants: z.array(draftItemSchema).max(12), sauces: z.array(draftItemSchema).max(40), extras: z.array(draftItemSchema).max(40),
+  variants: z.array(draftItemSchema).max(12), sauces: z.array(draftItemSchema).max(40), extras: z.array(draftItemSchema).max(40), drinks: z.array(draftItemSchema).max(40).default([]),
   others: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().max(60), role: z.enum(["variant", "sauce", "extra"]).optional(), required: z.boolean(), multiple: z.boolean(), items: z.array(draftItemSchema).max(40) })).max(10),
-  vMulti: z.boolean(), sMulti: z.boolean(), sReq: z.boolean(), eMulti: z.boolean(), eReq: z.boolean(), requireMandatoryExtra: z.boolean(),
+  vMulti: z.boolean(), sMulti: z.boolean(), sReq: z.boolean(), eMulti: z.boolean(), eReq: z.boolean(), dMulti: z.boolean().default(true), dReq: z.boolean().default(false), requireMandatoryExtra: z.boolean(),
   composedDishes: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(100), description: z.string().max(600).optional(), image: z.string().max(600).optional(), price: z.number().int().min(0), components: z.array(z.string().max(100)).max(20) })).max(20),
   portionFormatsEnabled: z.boolean(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(60), price: z.number().int().min(0) })).max(30),
   mealTime: z.string().max(10), dailyPushReference: z.boolean(), available: z.boolean(), featured: z.boolean(), homeFeatured: z.boolean(),
@@ -61,12 +61,14 @@ function sectionItems(text: string, heading: RegExp, stop: RegExp): string[] {
     .replace(/\s*[-–—:]\s*\d[\d\s.,]*(?:FCFA|F CFA|F)?\.?\s*$/i, "")
     .replace(/[.\s]+$/, "")
     .trim()
-  ).filter((line) => line.length > 1 && !/^(?:créer|creer|proposer|ajouter|prévoir|prevoir|ne\s+(?:créer|creer|pas|ajouter)|aucun|aucune|néant|non|à définir|à compléter)\b/i.test(line));
+  ).filter((line) => line.length > 1
+    && !/^(?:créer|creer|proposer|ajouter|prévoir|prevoir|ne\s+(?:créer|creer|pas|ajouter)|aucun|aucune|néant|non|à définir|à compléter)\b/i.test(line)
+    && !/\b(?:IMPORTANT|ne crée|ne transforme|n'ajoute|n'invente|ne laisse|pour chacune|chaque variante|le nombre|prépare uniquement|attends? ma confirmation|prix minimum|prix maximum|doit être exactement|ne valide pas|aucune (?:sauce|viande|boisson|poisson|accompagnement))\b/i.test(line));
 }
 
 function recoverList(text: string, kind: "variants" | "sauces" | "extras"): string[] {
   const patterns = kind === "variants"
-    ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?(?:variantes?|déclinaisons?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:sauces?|viandes?|poissons?|accompagnements?|gestion\s+des\s+prix|prix|formules?)\b[^\n]*|\n\s*\d+[.)]\s*)/i }
+    ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:[^\n]{0,100}\b)?(?:variantes?|déclinaisons?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:sauces?|viandes?|poissons?|accompagnements?|gestion\s+des\s+prix|prix|formules?|important)\b[^\n]*|\n\s*\d+[.)]\s*)/i }
     : kind === "sauces"
       ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?sauces?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:viandes?|poissons?|accompagnements?|suppléments?|quantités?|prix|règles?)\b[^\n]*|\n\s*\d+[.)]\s*)/i }
       : { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?(?:viandes?\s*(?:et|\/|ou)\s*poissons?|suppléments?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:accompagnements?|quantités?|règles?|important)\b[^\n]*|\n\s*\d+[.)]\s*)/i };
@@ -93,6 +95,7 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
   const variants = recoverList(sourceText, "variants");
   const sauces = recoverList(sourceText, "sauces");
   const extras = [...recoverList(sourceText, "extras"), ...recoverAccompaniments(sourceText)];
+  const drinks = sectionItems(sourceText, /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?boissons?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:viandes?|poissons?|accompagnements?|règles?|important|prix)\b[^\n]*|\n\s*\d+[.)]\s*)/i);
   const copyItems = (items: typeof d.variants, names: string[], kind: "variant" | "option" = "option") => {
     const next = items.map((item, index) => {
       const label = names[index] || item.label.trim();
@@ -114,6 +117,7 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
     return { ...item, free: item.free ?? (freeOnLine || globalFreeSauces ? true : undefined) };
   });
   const extrasOut = copyItems(extras.length ? d.extras.slice(0, extras.length) : d.extras, extras, "option");
+  const drinksOut = copyItems(drinks.length ? d.drinks.slice(0, drinks.length) : d.drinks, drinks, "option");
   const commonSupplement = sourceText.match(/(\d[\d\s.,]*)\s*(?:FCFA|F\s*CFA|francs?|F)\s*(?:chacun|chacune|par\s+(?:viande|poisson|supplément))/i);
   const commonSupplementPrice = commonSupplement ? Number(commonSupplement[1].replace(/[^0-9]/g, "")) : null;
   // If the user explicitly provides a common fixed supplement and Gemini omitted its amount,
@@ -146,6 +150,7 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
     ...d, description, variants: variantsOut,
     sauces: fillLinePrices(saucesOut, "sauces"),
     extras: fillLinePrices(extrasOut, "extras"),
+    drinks: drinksOut,
   };
 }
 
@@ -169,6 +174,8 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[]) {
   if (d.sauces.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des sauces.");
   if (d.extras.some((v) => !v.label.trim() || (v.free !== true && v.priceMin === null))) missing.add("Un ou plusieurs accompagnements payants ont un nom ou un prix minimum manquant.");
   if (d.extras.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des accompagnements.");
+  if (d.drinks.some((v) => !v.label.trim() || (v.free !== true && v.priceMin === null))) missing.add("Une ou plusieurs boissons payantes ont un nom ou un prix minimum manquant.");
+  if (d.dReq && !d.drinks.length) missing.add("Le groupe de boissons est obligatoire, mais aucune boisson nest identifiée.");
   if (d.sReq && !d.sauces.length) missing.add("Le groupe de sauces est obligatoire, mais aucune sauce n'a été identifiée.");
   if (d.eReq && !d.extras.length) missing.add("Le groupe d'accompagnements est obligatoire, mais aucun élément n'a été identifié.");
   if (d.requireMandatoryExtra && !d.extras.some((v) => v.requiredForOrder)) missing.add("Au moins un accompagnement doit être marqué obligatoire.");
@@ -179,12 +186,12 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[]) {
   const makeItems = (list: typeof d.variants) => list.map((v) => ({ id: id(), label: v.label, description: v.description, image: "", priceMin: v.priceMin, priceMax: v.priceMax, ...(v.free === undefined ? {} : { free: v.free }), ...(v.requiredForOrder ? { requiredForOrder: true } : {}), ...(v.portionFormats.length ? { portionFormats: v.portionFormats.map((f) => ({ id: id(), name: f.name, price: f.price ?? 0 })) } : {}) }));
   const form = {
     name: d.name, description: d.description, categoryIds, priceMin: d.variants.length ? "" : d.priceMin, priceMax: d.variants.length ? "" : d.priceMax, promoPrice: d.promoPrice,
-    main: "", gallery: [] as string[], videos: [] as string[], variants: makeItems(d.variants), sauces: makeItems(d.sauces).map((v, i) => d.sauces[i].free === undefined ? { ...v, free: false } : v), extras: makeItems(d.extras),
+    main: "", gallery: [] as string[], videos: [] as string[], variants: makeItems(d.variants), sauces: makeItems(d.sauces).map((v, i) => d.sauces[i].free === undefined ? { ...v, free: false } : v), extras: makeItems(d.extras), drinks: makeItems(d.drinks),
     others: [],
-    vMulti: d.vMulti, sMulti: d.sMulti, sReq: d.sReq, eMulti: d.eMulti, eReq: d.eReq, requireMandatoryExtra: d.requireMandatoryExtra,
+    vMulti: d.vMulti, sMulti: d.sMulti, sReq: d.sReq, eMulti: d.eMulti, eReq: d.eReq, dMulti: d.dMulti, dReq: d.dReq, requireMandatoryExtra: d.requireMandatoryExtra,
     composedDishes: d.composedDishes.map((v) => ({ id: id(), name: v.name, description: v.description, image: "", price: v.price, components: v.components })),
     portionFormatsEnabled: d.portionFormats.length > 0, portionFormats: d.portionFormats.map((v) => ({ id: id(), name: v.name, price: v.price ?? 0 })),
-    mealTime: d.mealTime, dailyPushReference: d.dailyPushReference, available: false, featured: d.featured, homeFeatured: d.homeFeatured,
+    mealTime: d.mealTime, dailyPushReference: d.dailyPushReference, available: true, featured: d.featured, homeFeatured: d.homeFeatured,
   };
   return { form, missing: [...missing] };
 }
@@ -196,13 +203,13 @@ RÈGLES ABSOLUES :
 - Ne déduis pas qu'une sauce est payante ou gratuite si le texte ne le dit pas clairement. Pour une sauce non précisée, utilise free=true uniquement si elle est explicitement dite gratuite ; sinon laisse free absent et indique l'incertitude dans missingFields.
 - Les variantes sont des choix de base du plat (ex. fufu igname / manioc) avec leur propre prix. Les formats de portion associés à une variante sont placés dans variants[].portionFormats.
 - Les formats de portions du plat entier, sans variantes, vont dans portionFormats.
-- Les sauces vont exclusivement dans sauces. Les viandes, poissons et accompagnements vont exclusivement dans extras. Ne mélange jamais ces groupes.
+- Les sauces vont exclusivement dans sauces. Les viandes, poissons et accompagnements vont exclusivement dans extras. Les boissons vont exclusivement dans drinks. Ne mélange jamais ces groupes.
 - Les recettes complètes déjà composées par le restaurant vont dans composedDishes, avec leur prix complet et leurs composants seulement si le texte les donne.
 - Le formulaire visible ne permet pas de créer des groupes personnalisés supplémentaires : laisse others vide. Si le texte contient un élément qui ne correspond pas à variante, sauce, accompagnement ou recette composée, signale-le dans missingFields au lieu de le ranger dans un champ caché.
 - categoryNames doit contenir uniquement des noms présents dans la liste des spécialités fournie. Si aucune correspondance exacte n'existe, ne crée rien : laisse categoryNames vide et signale-le.
 - Questions : maximum 3, courtes, seulement lorsqu'une ambiguïté change la structure ou le prix. Ne questionne pas pour les images/vidéos (elles seront ajoutées par l'administrateur). Les informations simplement absentes vont dans missingFields, pas nécessairement en question.
 - Ne mets jamais de photos ni d'URL : main, galerie et vidéos sont gérés par le formulaire humain.
-- Les champs booléens sans indication explicite gardent ces valeurs : vMulti=true, sMulti=true, sReq=false, eMulti=true, eReq=false, requireMandatoryExtra=false, dailyPushReference=false, featured=false, homeFeatured=false.
+- Les champs booléens sans indication explicite gardent ces valeurs : vMulti=true, sMulti=true, sReq=false, eMulti=true, eReq=false, dMulti=true, dReq=false, requireMandatoryExtra=false, dailyPushReference=false, featured=false, homeFeatured=false.
 - mealTime vaut "matin", "midi", "soir" uniquement si explicitement indiqué, sinon "".
 
 Retourne uniquement le JSON demandé avec dishes, questions et missingFields. Chaque plat doit renseigner tous les champs du schéma. Pour prixMin/prixMax/promoPrice, utilise des chaînes numériques sans séparateur ni devise ; vide si absent. Les montants sont des entiers FCFA. Pour un prix fixe, prixMin contient le montant et prixMax reste vide. Pour une fourchette, les deux sont renseignés.`;
@@ -211,9 +218,9 @@ export async function GET(req: NextRequest) {
   const g = await guard(req, ["admin", "staff"]);
   if ("error" in g) return g.error;
   const items = await (await getDb()).collection("products").find({ section: "restaurant", draft: { $ne: true } })
-    .project<{ _id: unknown; name: string; available?: boolean }>({ name: 1, available: 1 })
+    .project<{ _id: unknown; name: string; available?: boolean; images?: string[]; imageUrl?: string }>({ name: 1, available: 1, images: 1, imageUrl: 1 })
     .sort({ name: 1 }).limit(300).toArray();
-  return json({ products: items.map((item) => ({ id: String(item._id), name: item.name, available: item.available === true })) });
+  return json({ products: items.map((item) => ({ id: String(item._id), name: item.name, available: item.available === true, images: item.images || [], imageUrl: item.imageUrl || "" })) });
 }
 
 export async function POST(req: NextRequest) {
@@ -221,10 +228,24 @@ export async function POST(req: NextRequest) {
   if ("error" in g) return g.error;
   const settings = await getSettings();
   if (!settings.ai.enabled || !settings.ai.adminEnabled) return json({ error: "Assistant IA désactivé dans les paramètres." }, 403);
-  const body = await req.json().catch(() => null) as { action?: string; text?: string; answers?: string; productId?: string; instruction?: string; dishes?: { form: Record<string, unknown>; missing: string[] }[] } | null;
-  if (!body || !["analyze", "create", "update"].includes(body.action || "")) return json({ error: "Demande invalide." }, 400);
+  const body = await req.json().catch(() => null) as { action?: string; text?: string; answers?: string; productId?: string; instruction?: string; patch?: Record<string, unknown>; dishes?: { form: Record<string, unknown>; missing: string[] }[] } | null;
+  if (!body || !["analyze", "create", "update", "previewUpdate", "commitUpdate", "diagnose"].includes(body.action || "")) return json({ error: "Demande invalide." }, 400);
   try {
-    if (body.action === "update") {
+    if (body.action === "diagnose") {
+      const productId = typeof body.productId === "string" ? body.productId : "";
+      const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+      const productObjectId = oid(productId);
+      if (!productObjectId || instruction.length < 4 || instruction.length > 4000) return json({ error: "Choisissez un plat et précisez ce que vous souhaitez analyser." }, 400);
+      const product = await (await getDb()).collection("products").findOne({ _id: productObjectId, section: "restaurant", draft: { $ne: true } });
+      if (!product) return json({ error: "Plat introuvable." }, 404);
+      await consumeAiQuota("admin", g.user.id, settings.ai);
+      const diagnosis = await generateText({
+        system: "Tu es un auditeur de fiches de plats. Analyse uniquement les données fournies et la demande. Ne modifie rien, ne propose pas de sauvegarde comme si elle avait eu lieu. Distingue les faits visibles, les incohérences et les informations impossibles à vérifier. N'invente aucun ingrédient ni tarif.",
+        prompt: `FICHE EXISTANTE :\n${JSON.stringify(product)}\n\nDEMANDE D'ANALYSE :\n${instruction}\n\nFais un diagnostic clair, sans produire de données de modification.`
+      });
+      return json({ ok: true, diagnosis });
+    }
+    if (body.action === "update" || body.action === "previewUpdate") {
       const productId = typeof body.productId === "string" ? body.productId : "";
       const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
       const productObjectId = oid(productId);
@@ -237,10 +258,34 @@ export async function POST(req: NextRequest) {
       if (!Object.keys(patch).length) return json({ error: "L'IA n'a identifié aucune modification sûre à appliquer. Précisez le champ à retoucher." }, 400);
       const prepared = await prepare("plats", patch, "update", db);
       if ("error" in prepared) return json({ error: prepared.error }, 400);
+      const patchName = (patch as { name?: unknown }).name;
+      if (body.action === "previewUpdate") {
+        const before: Record<string, unknown> = {};
+        const after: Record<string, unknown> = {};
+        for (const key of Object.keys(patch)) {
+          before[key] = (product as Record<string, unknown>)[key] ?? null;
+          after[key] = (prepared.doc as Record<string, unknown>)[key] ?? (patch as Record<string, unknown>)[key] ?? null;
+        }
+        return json({ ok: true, preview: true, productId, name: String(patchName || product.name || ""), changedFields: Object.keys(patch), before, after, patch: prepared.doc });
+      }
       const updated = await db.collection("products").updateOne({ _id: productObjectId, section: "restaurant", draft: { $ne: true } }, { $set: prepared.doc });
       if (!updated.matchedCount) return json({ error: "Le plat n'a pas pu être modifié." }, 404);
-      const patchName = (patch as { name?: unknown }).name;
       return json({ ok: true, name: String(patchName || product.name || ""), changedFields: Object.keys(patch) });
+    }
+    if (body.action === "commitUpdate") {
+      const productId = typeof body.productId === "string" ? body.productId : "";
+      const productObjectId = oid(productId);
+      if (!productObjectId || !body.patch || typeof body.patch !== "object" || Array.isArray(body.patch)) return json({ error: "Aperçu de retouche invalide." }, 400);
+      const db = await getDb();
+      const current = await db.collection("products").findOne({ _id: productObjectId, section: "restaurant", draft: { $ne: true } });
+      if (!current) return json({ error: "Plat introuvable." }, 404);
+      const parsedPatch = aiUpdateSchema.safeParse(body.patch);
+      if (!parsedPatch.success || !Object.keys(parsedPatch.data).length) return json({ error: "Les modifications proposées sont invalides." }, 400);
+      const prepared = await prepare("plats", parsedPatch.data, "update", db);
+      if ("error" in prepared) return json({ error: prepared.error }, 400);
+      const updated = await db.collection("products").updateOne({ _id: productObjectId, section: "restaurant", draft: { $ne: true } }, { $set: prepared.doc });
+      if (!updated.matchedCount) return json({ error: "Le plat n'a pas pu être modifié." }, 404);
+      return json({ ok: true, name: String((parsedPatch.data as { name?: string }).name || current.name || ""), changedFields: Object.keys(parsedPatch.data) });
     }
     if (body.action === "analyze") {
       const text = typeof body.text === "string" ? body.text.trim() : "";
@@ -276,7 +321,7 @@ export async function POST(req: NextRequest) {
         if (found !== categoryIds.length) return json({ error: "Une spécialité n'existe plus. Relancez l'analyse." }, 400);
       }
       const name = form.name.trim() ? form.name.trim().slice(0, 120) : "Brouillon sans nom";
-      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: false }, name, available: false, createdAt: new Date().toISOString(), aiGenerated: true });
+      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: true }, name, available: true, createdAt: new Date().toISOString(), aiGenerated: true });
     }
     if (!documents.length) return json({ error: "Aucun brouillon valide à créer." }, 400);
     const inserted = await db.collection("products").insertMany(documents, { ordered: true });

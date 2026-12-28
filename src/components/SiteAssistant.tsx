@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bot, ImagePlus, Mic, Send, X, Search, Copy, Pencil, RotateCcw, Volume2 } from "lucide-react";
+import { Bot, ImagePlus, Mic, MicOff, Send, X, Search, Copy, Pencil, RotateCcw, Volume2, Pause, Play, Square } from "lucide-react";
 
 type ImageData = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; preview: string; name: string };
 type Citation = { title: string; url: string };
@@ -84,12 +84,16 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const speechRef = useRef<SpeechLike | null>(null);
   const keepListening = useRef(false);
   const finalSpeechCount = useRef(0);
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [speechPlaying, setSpeechPlaying] = useState(false);
+  const [speechPaused, setSpeechPaused] = useState(false);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const [floatPosition, setFloatPosition] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const draggedRef = useRef(false);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, busy, open]);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error]);
-  useEffect(() => () => { keepListening.current = false; speechRef.current?.stop(); }, []);
+  useEffect(() => () => { keepListening.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
   useEffect(() => {
     if (fullPage) return;
     const move = (event: PointerEvent) => {
@@ -110,7 +114,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   }
 
   function voice() {
-    if (listening) { keepListening.current = false; speechRef.current?.stop(); setListening(false); return; }
+    if (listening) { keepListening.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); setListening(false); return; }
     const w = window as Window & { SpeechRecognition?: new () => SpeechLike; webkitSpeechRecognition?: new () => SpeechLike };
     const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Speech) { setError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre question."); return; }
@@ -121,11 +125,13 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
       const finalized = results.slice(finalSpeechCount.current).filter((r) => r[0]?.isFinal).map((r) => r[0]?.transcript || "").join(" ").trim();
       finalSpeechCount.current = results.filter((r) => r[0]?.isFinal).length;
       if (finalized) setInput((v) => `${v}${v ? " " : ""}${finalized}`);
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(() => { keepListening.current = false; rec.stop(); setListening(false); }, 2000);
     };
-    rec.onerror = () => { keepListening.current = false; setError("La dictée a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
+    rec.onerror = () => { if (silenceTimer.current) clearTimeout(silenceTimer.current); keepListening.current = false; setError("La dictée a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
     rec.onend = () => {
       if (keepListening.current) window.setTimeout(() => { if (keepListening.current && speechRef.current === rec) { finalSpeechCount.current = 0; try { rec.start(); } catch { keepListening.current = false; setListening(false); } } }, 250);
-      else { setListening(false); speechRef.current = null; }
+      else { if (silenceTimer.current) clearTimeout(silenceTimer.current); setListening(false); speechRef.current = null; }
     };
     speechRef.current = rec; setError(""); setListening(true); try { rec.start(); } catch { keepListening.current = false; setListening(false); setError("Impossible de démarrer le microphone."); }
   }
@@ -133,8 +139,21 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setError("Copie impossible dans ce navigateur.")); }
   function speakText(value: string) {
     if (!("speechSynthesis" in window)) { setError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
+    if (utteranceRef.current?.text === value && window.speechSynthesis.paused) {
+      window.speechSynthesis.resume(); setSpeechPaused(false); setSpeechPlaying(true); return;
+    }
+    if (utteranceRef.current?.text === value && window.speechSynthesis.speaking) {
+      window.speechSynthesis.pause(); setSpeechPaused(true); return;
+    }
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR"; window.speechSynthesis.speak(utterance);
+    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR";
+    utterance.onstart = () => { setSpeechPlaying(true); setSpeechPaused(false); };
+    utterance.onend = utterance.onerror = () => { setSpeechPlaying(false); setSpeechPaused(false); utteranceRef.current = null; };
+    utteranceRef.current = utterance; window.speechSynthesis.speak(utterance);
+  }
+  function stopSpeech() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    utteranceRef.current = null; setSpeechPlaying(false); setSpeechPaused(false);
   }
 
   async function addFiles(files: FileList | null) {
@@ -177,14 +196,14 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     <header className="site-ai-head"><div><strong>Assistant Bon Goût</strong><small>Questions, menu et renseignements</small></div>{!fullPage && <button type="button" aria-label="Fermer l'assistant" onClick={() => { setOpen(false); setMessages([]); setImages([]); setInput(""); setError(""); }}><X size={19}/></button>}</header>
     <div className="site-ai-messages" ref={scrollRef} aria-live="polite">
       {!messages.length && <div className="site-ai-welcome"><Bot size={25}/><strong>Bonjour ! Comment puis-je vous aider ?</strong><p>Demandez les plats disponibles, leurs prix, les options ou comment commander.</p></div>}
-      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}<div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={busy} onClick={() => void retryMessage(i)}><RotateCcw size={14}/></button></> : <button type="button" title="Écouter" aria-label="Lire la réponse à voix haute" onClick={() => speakText(m.content)}><Volume2 size={14}/></button>}</div></article>)}
+      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}<div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={busy} onClick={() => void retryMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Mettre en pause" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Mettre en pause la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speakText(m.content)}>{speechPlaying && !speechPaused ? <Pause size={14}/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button>{speechPlaying && <button type="button" title="Arrêter la lecture" aria-label="Arrêter la lecture" onClick={stopSpeech}><Square size={14}/></button>}</>}</div></article>)}
       {busy && <p className="muted">Je prépare ma réponse…</p>}
     </div>
     {error && <div ref={errorRef} className="err" role="alert">{error}</div>}
     <form className="site-ai-compose" onSubmit={send}>
       {images.length > 0 && <div className="site-ai-images">{images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div>}
       <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} placeholder="Écrivez votre question…" aria-label="Votre question" />
-      <div className="site-ai-actions"><button type="button" aria-label="Joindre une image" title="Joindre une image" disabled={busy || images.length >= 2} onClick={() => fileRef.current?.click()}><ImagePlus size={18}/></button><input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => void addFiles(e.target.files)}/><button type="button" className={listening ? "site-ai-listening" : ""} aria-label={listening ? "Arrêter la dictée" : "Dicter une question"} aria-pressed={listening} title={listening ? "Arrêter la dictée" : "Dicter une question"} onClick={voice}><Mic size={18}/></button><button type="submit" disabled={busy || (!input.trim() && !images.length)} aria-label="Envoyer"><Send size={18}/></button></div>
+      <div className="site-ai-actions"><button type="button" aria-label="Joindre une image" title="Joindre une image" disabled={busy || images.length >= 2} onClick={() => fileRef.current?.click()}><ImagePlus size={18}/></button><input ref={fileRef} hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => void addFiles(e.target.files)}/><button type="button" className={listening ? "site-ai-listening" : ""} aria-label={listening ? "Arrêter la dictée" : "Dicter une question"} aria-pressed={listening} title={listening ? "Arrêter la dictée" : "Dicter une question"} onClick={voice}>{listening ? <MicOff size={18}/> : <Mic size={18}/>}</button><button type="submit" disabled={busy || (!input.trim() && !images.length)} aria-label="Envoyer"><Send size={18}/></button></div>
       <small>Discussion temporaire : elle disparaît lorsque vous fermez l'assistant.</small>
     </form>
   </section>;
