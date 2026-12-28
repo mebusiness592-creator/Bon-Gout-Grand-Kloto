@@ -165,7 +165,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     const recognition = new Speech();
     const baseText = chatInput.trim();
     let lastTranscript = "";
-    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let restartTimer: number | null = null;
     recognition.lang = "fr-FR";
     recognition.interimResults = true;
     recognition.continuous = true;
