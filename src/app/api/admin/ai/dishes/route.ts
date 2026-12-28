@@ -44,6 +44,27 @@ type AiDishResponse = z.infer<typeof responseSchema>;
 const id = () => randomBytes(5).toString("hex");
 const normalize = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase();
 
+function categoryKey(value: string): string {
+  const key = normalize(value).replace(/[.,;:!?]+$/g, "").replace(/^cuisine\s+/i, "").replace(/\s+/g, " ").replace(/s$/, "");
+  if (/^africain(?:e)?$/.test(key)) return "africain";
+  if (/^europeen(?:ne)?$/.test(key)) return "europeen";
+  if (/^americain(?:e)?$/.test(key)) return "americain";
+  return key;
+}
+
+function recoverCategoryNames(
+  aiNames: string[],
+  sourceText: string,
+  categories: { _id: string; name: string }[],
+): string[] {
+  const requested = sourceText.match(/^\s*(?:[-*]\s*)?(?:cat[ée]gorie|sp[ée]cialit[ée]s?)\s*[:：]\s*([^\r\n]+)/im)?.[1]?.trim() || "";
+  const candidates = [requested, ...aiNames].filter(Boolean);
+  const matched = candidates
+    .map((candidate) => categories.find((category) => categoryKey(category.name) === categoryKey(candidate)))
+    .find(Boolean);
+  return matched ? [matched.name] : [];
+}
+
 
 function sectionItems(text: string, heading: RegExp, stop: RegExp): string[] {
   const match = heading.exec(text);
@@ -51,27 +72,31 @@ function sectionItems(text: string, heading: RegExp, stop: RegExp): string[] {
   const rest = text.slice(match.index + match[0].length);
   const end = stop.exec(rest);
   const block = (end ? rest.slice(0, end.index) : rest).trim();
-  return block.split(/\r?\n|[;•]/).map((line) => line
-    .replace(/^\s*(?:[-*]\s*|\d+[.)]\s*)/, "")
-    .replace(/^\*+|\*+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  ).filter(Boolean).map((line) => line
-    .replace(/\s*\([^)]*\)\s*/g, " ")
-    .replace(/\s*[-–—:]\s*\d[\d\s.,]*(?:FCFA|F CFA|F)?\.?\s*$/i, "")
-    .replace(/[.\s]+$/, "")
-    .trim()
-  ).filter((line) => line.length > 1
+  return block.split(/\r?\n|[;•]/).map((rawLine) => {
+    let line = rawLine
+      .replace(/^\s*(?:[-*]\s*|\d+[.)]\s*)/, "")
+      .replace(/^\*+|\*+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    line = line
+      .replace(/\s*\([^)]*\)\s*/g, " ")
+      .replace(/\s*[-–—:]\s*\d[\d\s.,]*(?:FCFA|F CFA|F)?\.?\s*$/i, "")
+      .replace(/\s*[:–—-]?\s*(?:gratuit(?:e|es)?|inclus(?:e|es)?|sans supplément|supplément\s+payant|payant(?:e|s|es)?)\s*\.?$/i, "")
+      .replace(/[.\s]+$/, "")
+      .trim();
+    return line;
+  }).filter((line) => line.length > 1
     && !/^(?:créer|creer|proposer|ajouter|prévoir|prevoir|ne\s+(?:créer|creer|pas|ajouter)|aucun|aucune|néant|non|à définir|à compléter)\b/i.test(line)
-    && !/\b(?:IMPORTANT|ne crée|ne transforme|n'ajoute|n'invente|ne laisse|pour chacune|chaque variante|le nombre|prépare uniquement|attends? ma confirmation|prix minimum|prix maximum|doit être exactement|ne valide pas|aucune (?:sauce|viande|boisson|poisson|accompagnement))\b/i.test(line));
+    && !/\b(?:IMPORTANT|ne crée|ne transforme|n'ajoute|n'invente|ne laisse|pour chacune|chaque variante|le nombre|prépare uniquement|attends? ma confirmation|prix minimum|prix maximum|doit être exactement|ne valide pas|aucune (?:sauce|viande|boisson|poisson|accompagnement))\b/i.test(line)
+    && !/^(?:prix|description|catégorie|spécialité|image|vidéo)\b/i.test(line));
 }
 
 function recoverList(text: string, kind: "variants" | "sauces" | "extras"): string[] {
   const patterns = kind === "variants"
-    ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:[^\n]{0,100}\b)?(?:variantes?|déclinaisons?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:sauces?|viandes?|poissons?|accompagnements?|gestion\s+des\s+prix|prix|formules?|important)\b[^\n]*|\n\s*\d+[.)]\s*)/i }
+    ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:[^\n]{0,100}\b)?(?:variantes?|déclinaisons?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:sauces?|viandes?|poissons?|accompagnements?|boissons?|gestion\s+des\s+prix|prix|formules?|important)\b[^\n]*)/i }
     : kind === "sauces"
-      ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?sauces?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:viandes?|poissons?|accompagnements?|suppléments?|quantités?|prix|règles?)\b[^\n]*|\n\s*\d+[.)]\s*)/i }
-      : { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?(?:viandes?\s*(?:et|\/|ou)\s*poissons?|suppléments?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:accompagnements?|quantités?|règles?|important)\b[^\n]*|\n\s*\d+[.)]\s*)/i };
+      ? { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?sauces?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:viandes?|poissons?|accompagnements?|suppléments?|boissons?|quantités?|prix|règles?)\b[^\n]*)/i }
+      : { head: /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?(?:viandes?\s*(?:et|\/|ou)\s*poissons?|suppléments?)[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, stop: /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:accompagnements?|boissons?|quantités?|règles?|important)\b[^\n]*)/i };
   return sectionItems(text, patterns.head, patterns.stop);
 }
 
@@ -79,9 +104,10 @@ function recoverAccompaniments(text: string): string[] {
   return sectionItems(
     text,
     /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?(?:\d+[.)][ \t]*)?(?:\*{0,2}[ \t]*)?accompagnements?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im,
-    /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:quantités?|règles?|important|photos?|vidéos?|prix|minimum|maximum)\b[^\n]*|\n\s*\d+[.)]\s*)/i
+    /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:\d+[.)]\s*)?(?:quantités?|règles?|important|photos?|vidéos?|prix|minimum|maximum|boissons?)\b[^\n]*)/i
   );
 }
+
 
 function generatedDescription(name: string, kind: "dish" | "variant") {
   const clean = name.trim();
@@ -95,14 +121,14 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
   const variants = recoverList(sourceText, "variants");
   const sauces = recoverList(sourceText, "sauces");
   const extras = [...recoverList(sourceText, "extras"), ...recoverAccompaniments(sourceText)];
-  const drinks = sectionItems(sourceText, /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?boissons?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:viandes?|poissons?|accompagnements?|règles?|important|prix)\b[^\n]*|\n\s*\d+[.)]\s*)/i);
+  const drinks = sectionItems(sourceText, /^[ \t]*(?:#{1,4}[ \t]*)?(?:\*{0,2}[ \t]*)?boissons?[^\n]*(?:[:：][ \t]*\*{0,2}[ \t]*|\r?\n)/im, /(?:\n\s*(?:\*\*|#{1,4}\s*)?\s*(?:viandes?|poissons?|accompagnements?|règles?|important|prix)\b[^\n]*)/i);
   const copyItems = (items: typeof d.variants, names: string[], kind: "variant" | "option" = "option") => {
     const next = items.map((item, index) => {
-      const label = names[index] || item.label.trim();
+      const label = (names[index] || item.label.trim()).toLocaleUpperCase("fr-FR");
       return { ...item, label, description: item.description.trim() || (kind === "variant" ? generatedDescription(label, "variant") : "") };
     });
     for (let i = next.length; i < names.length; i++) next.push({
-      label: names[i], description: kind === "variant" ? generatedDescription(names[i], "variant") : "",
+      label: names[i].toLocaleUpperCase("fr-FR"), description: kind === "variant" ? generatedDescription(names[i].toLocaleUpperCase("fr-FR"), "variant") : "",
       priceMin: null, priceMax: null, portionFormats: [],
     });
     return next;
@@ -114,9 +140,16 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const line = sourceText.split(/\r?\n/).find((value) => new RegExp(escaped, "i").test(value)) || "";
     const freeOnLine = /\b(?:gratuit(?:e|es)?|inclus(?:e|es)?|sans supplément)\b/i.test(line);
-    return { ...item, free: item.free ?? (freeOnLine || globalFreeSauces ? true : undefined) };
+    const paidOnLine = /\b(?:payant(?:e|s|es)?|supplément\s+payant)\b/i.test(line);
+    return { ...item, free: freeOnLine || globalFreeSauces ? true : item.free ?? (paidOnLine ? false : undefined) };
   });
-  const extrasOut = copyItems(extras.length ? d.extras.slice(0, extras.length) : d.extras, extras, "option");
+  const extrasOut = copyItems(extras.length ? d.extras.slice(0, extras.length) : d.extras, extras, "option").map((item, index) => {
+    const name = extras[index] || item.label;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const line = sourceText.split(/\r?\n/).find((value) => new RegExp(escaped, "i").test(value)) || "";
+    const paidOnLine = /\b(?:payant(?:e|s|es)?|supplément\s+payant)\b/i.test(line);
+    return { ...item, free: item.free ?? (paidOnLine ? false : undefined) };
+  });
   const drinksOut = copyItems(drinks.length ? d.drinks.slice(0, drinks.length) : d.drinks, drinks, "option");
   const commonSupplement = sourceText.match(/(\d[\d\s.,]*)\s*(?:FCFA|F\s*CFA|francs?|F)\s*(?:chacun|chacune|par\s+(?:viande|poisson|supplément))/i);
   const commonSupplementPrice = commonSupplement ? Number(commonSupplement[1].replace(/[^0-9]/g, "")) : null;
@@ -147,7 +180,7 @@ function enrichAiDish(d: AiDish, sourceText: string): AiDish {
   }
   const description = d.description.trim() || generatedDescription(d.name, "dish");
   return {
-    ...d, description, variants: variantsOut,
+    ...d, name: d.name.toLocaleUpperCase("fr-FR"), description, variants: variantsOut,
     sauces: fillLinePrices(saucesOut, "sauces"),
     extras: fillLinePrices(extrasOut, "extras"),
     drinks: drinksOut,
@@ -170,11 +203,14 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[]) {
   if (d.variants.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des variantes : un maximum est inférieur à son minimum.");
   if (d.variants.some((v) => v.portionFormats.some((f) => !f.name.trim() || f.price === null))) missing.add("Un format de portion associé à une variante a un nom ou un prix à compléter.");
   if (d.sauces.some((v) => v.free === undefined)) missing.add("Confirmer si une ou plusieurs sauces sont gratuites ou payantes.");
-  if (d.sauces.some((v) => !v.label.trim() || (v.free === false && v.priceMin === null))) missing.add("Une ou plusieurs sauces payantes ont un nom ou un prix minimum manquant.");
+  if (d.sauces.some((v) => !v.label.trim())) missing.add("Le nom d'une ou plusieurs sauces est à compléter.");
+  if (d.sauces.some((v) => v.free === false && v.priceMin === null)) missing.add("Le prix minimum d'une ou plusieurs sauces payantes est à compléter.");
   if (d.sauces.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des sauces.");
-  if (d.extras.some((v) => !v.label.trim() || (v.free !== true && v.priceMin === null))) missing.add("Un ou plusieurs accompagnements payants ont un nom ou un prix minimum manquant.");
+  if (d.extras.some((v) => !v.label.trim())) missing.add("Le nom d'une ou plusieurs viandes, poissons ou options est à compléter.");
+  if (d.extras.some((v) => v.free !== true && v.priceMin === null)) missing.add("Le prix minimum d'une ou plusieurs viandes, poissons ou options payantes est à compléter.");
   if (d.extras.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des accompagnements.");
-  if (d.drinks.some((v) => !v.label.trim() || (v.free !== true && v.priceMin === null))) missing.add("Une ou plusieurs boissons payantes ont un nom ou un prix minimum manquant.");
+  if (d.drinks.some((v) => !v.label.trim())) missing.add("Le nom d'une ou plusieurs boissons est à compléter.");
+  if (d.drinks.some((v) => v.free !== true && v.priceMin === null)) missing.add("Le prix minimum d'une ou plusieurs boissons payantes est à compléter.");
   if (d.dReq && !d.drinks.length) missing.add("Le groupe de boissons est obligatoire, mais aucune boisson nest identifiée.");
   if (d.sReq && !d.sauces.length) missing.add("Le groupe de sauces est obligatoire, mais aucune sauce n'a été identifiée.");
   if (d.eReq && !d.extras.length) missing.add("Le groupe d'accompagnements est obligatoire, mais aucun élément n'a été identifié.");
@@ -183,14 +219,14 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[]) {
   if (d.portionFormats.some((v) => !v.name.trim() || v.price === null)) missing.add("Un format de portion du plat a un nom ou un prix à compléter.");
   if (d.others.some((g) => !g.label.trim() || g.items.some((v) => !v.label.trim()))) missing.add("Un groupe d'options personnalisé comporte un nom manquant.");
   if (d.composedDishes.some((v) => !v.name.trim() || !v.price || !v.components.length)) missing.add("Une recette déjà composée a un nom, un prix ou des composants à compléter.");
-  const makeItems = (list: typeof d.variants) => list.map((v) => ({ id: id(), label: v.label, description: v.description, image: "", priceMin: v.priceMin, priceMax: v.priceMax, ...(v.free === undefined ? {} : { free: v.free }), ...(v.requiredForOrder ? { requiredForOrder: true } : {}), ...(v.portionFormats.length ? { portionFormats: v.portionFormats.map((f) => ({ id: id(), name: f.name, price: f.price ?? 0 })) } : {}) }));
+  const makeItems = (list: typeof d.variants) => list.map((v) => ({ id: id(), label: v.label.toLocaleUpperCase("fr-FR"), description: v.description, image: "", priceMin: v.priceMin, priceMax: v.priceMax, ...(v.free === undefined ? {} : { free: v.free }), ...(v.requiredForOrder ? { requiredForOrder: true } : {}), ...(v.portionFormats.length ? { portionFormats: v.portionFormats.map((f) => ({ id: id(), name: f.name.toLocaleUpperCase("fr-FR"), price: f.price ?? 0 })) } : {}) }));
   const form = {
-    name: d.name, description: d.description, categoryIds, priceMin: d.variants.length ? "" : d.priceMin, priceMax: d.variants.length ? "" : d.priceMax, promoPrice: d.promoPrice,
+    name: d.name.toLocaleUpperCase("fr-FR"), description: d.description, categoryIds, priceMin: d.variants.length ? "" : d.priceMin, priceMax: d.variants.length ? "" : d.priceMax, promoPrice: d.promoPrice,
     main: "", gallery: [] as string[], videos: [] as string[], variants: makeItems(d.variants), sauces: makeItems(d.sauces).map((v, i) => d.sauces[i].free === undefined ? { ...v, free: false } : v), extras: makeItems(d.extras), drinks: makeItems(d.drinks),
     others: [],
     vMulti: d.vMulti, sMulti: d.sMulti, sReq: d.sReq, eMulti: d.eMulti, eReq: d.eReq, dMulti: d.dMulti, dReq: d.dReq, requireMandatoryExtra: d.requireMandatoryExtra,
-    composedDishes: d.composedDishes.map((v) => ({ id: id(), name: v.name, description: v.description, image: "", price: v.price, components: v.components })),
-    portionFormatsEnabled: d.portionFormats.length > 0, portionFormats: d.portionFormats.map((v) => ({ id: id(), name: v.name, price: v.price ?? 0 })),
+    composedDishes: d.composedDishes.map((v) => ({ id: id(), name: v.name.toLocaleUpperCase("fr-FR"), description: v.description, image: "", price: v.price, components: v.components })),
+    portionFormatsEnabled: d.portionFormats.length > 0, portionFormats: d.portionFormats.map((v) => ({ id: id(), name: v.name.toLocaleUpperCase("fr-FR"), price: v.price ?? 0 })),
     mealTime: d.mealTime, dailyPushReference: d.dailyPushReference, available: true, featured: d.featured, homeFeatured: d.homeFeatured,
   };
   return { form, missing: [...missing] };
@@ -209,6 +245,7 @@ RÈGLES ABSOLUES :
 - categoryNames doit contenir uniquement des noms présents dans la liste des spécialités fournie. Si aucune correspondance exacte n'existe, ne crée rien : laisse categoryNames vide et signale-le.
 - Questions : maximum 3, courtes, seulement lorsqu'une ambiguïté change la structure ou le prix. Ne questionne pas pour les images/vidéos (elles seront ajoutées par l'administrateur). Les informations simplement absentes vont dans missingFields, pas nécessairement en question.
 - Ne mets jamais de photos ni d'URL : main, galerie et vidéos sont gérés par le formulaire humain.
+- Tous les noms de champs de menu (plat, variantes, sauces, viandes, poissons, accompagnements, boissons, portions et recettes composées) doivent être renvoyés en MAJUSCULES. Le serveur applique aussi cette règle.
 - Les champs booléens sans indication explicite gardent ces valeurs : vMulti=true, sMulti=true, sReq=false, eMulti=true, eReq=false, dMulti=true, dReq=false, requireMandatoryExtra=false, dailyPushReference=false, featured=false, homeFeatured=false.
 - mealTime vaut "matin", "midi", "soir" uniquement si explicitement indiqué, sinon "".
 
@@ -300,7 +337,7 @@ export async function POST(req: NextRequest) {
       const started = Date.now();
       const result = await generateJson<AiDishResponse>({ system: SYSTEM, prompt, schema: responseSchema, preferredModel: settings.ai.preferredModel });
       console.info(`[Assistant IA] call=admin_dish_analysis duration_ms=${Date.now() - started} result=success dishes=${result.dishes.length}`);
-      const enriched = result.dishes.map((d) => enrichAiDish(d, combined));
+      const enriched = result.dishes.map((d) => enrichAiDish({ ...d, categoryNames: recoverCategoryNames(d.categoryNames, combined, categoryList) }, combined));
       const mapped = enriched.map((d) => makeForm(d, categoryList));
       const missing = [...new Set([...result.missingFields, ...mapped.flatMap((m) => m.missing)])];
       return json({ dishes: mapped.map((m, i) => ({ form: m.form, missing: m.missing, name: enriched[i].name || "Brouillon sans nom", categories: categoryList.filter((c) => m.form.categoryIds.includes(c._id)).map((c) => c.name) })), questions: result.questions, missingFields: missing });
