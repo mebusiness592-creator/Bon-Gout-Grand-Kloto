@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Check, ShoppingBasket, Mic, MicOff } from "lucide-react";
+import { Check, ShoppingBasket, Mic, Square } from "lucide-react";
 import { useCart, type CartOption } from "./CartProvider";
 import { Slides } from "./Slides";
 import type { OptionGroup, OptionItem, Product } from "@/lib/types";
@@ -190,26 +190,64 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     type SpeechWindow = Window & { SpeechRecognition?: new () => ProductSpeechRecognition; webkitSpeechRecognition?: new () => ProductSpeechRecognition };
     const browser = window as SpeechWindow;
     const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
-    if (!Speech) { setAiError("La dictée vocale n'est pas disponible dans ce navigateur. Vous pouvez écrire votre demande."); return; }
-    if (micListening) { keepMicOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); setMicListening(false); return; }
-    const recognition = new Speech(); speechRef.current = recognition;
-    keepMicOpen.current = true; finalProductSpeechCount.current = 0;
+    if (!Speech) { setAiError("La dictée vocale n'est pas prise en charge par ce navigateur. Vous pouvez écrire votre demande."); return; }
+    if (micListening) {
+      keepMicOpen.current = false;
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      speechRef.current?.stop(); setMicListening(false); return;
+    }
+    const recognition = new Speech();
+    const baseText = aiText.trim();
+    let lastTranscript = "";
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    speechRef.current = recognition; keepMicOpen.current = true; finalProductSpeechCount.current = 0;
     recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
+    const stopAfterSilence = () => {
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(() => {
+        keepMicOpen.current = false;
+        if (restartTimer) clearTimeout(restartTimer);
+        recognition.stop(); setMicListening(false);
+      }, 3000);
+    };
     recognition.onresult = (event) => {
       const results = Array.from(event.results);
-      const transcript = results.slice(finalProductSpeechCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
+      lastTranscript = results.map((item) => item[0]?.transcript || "").join(" ").trim();
       finalProductSpeechCount.current = results.filter((item) => item[0]?.isFinal).length;
-      if (transcript) setAiText((previous) => previous ? `${previous.replace(/\s+$/, "")} ${transcript}` : transcript);
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(() => { keepMicOpen.current = false; recognition.stop(); setMicListening(false); }, 2000);
+      if (lastTranscript) setAiText(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
+      stopAfterSilence();
     };
-    recognition.onerror = () => { if (silenceTimer.current) clearTimeout(silenceTimer.current); keepMicOpen.current = false; setAiError("La dictée vocale a rencontré un problème. Vous pouvez relancer le microphone."); setMicListening(false); };
+    recognition.onerror = () => {
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      keepMicOpen.current = false;
+      setAiError("La reconnaissance vocale n'a pas abouti. Vérifiez l'autorisation du microphone et réessayez.");
+      setMicListening(false);
+    };
     recognition.onend = () => {
       if (keepMicOpen.current) {
-        window.setTimeout(() => { if (keepMicOpen.current && speechRef.current === recognition) { finalProductSpeechCount.current = 0; try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); } } }, 250);
-      } else { if (silenceTimer.current) clearTimeout(silenceTimer.current); setMicListening(false); speechRef.current = null; }
+        if (lastTranscript) setAiText(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
+        restartTimer = window.setTimeout(() => {
+          if (keepMicOpen.current && speechRef.current === recognition) {
+            try { recognition.start(); } catch {
+              keepMicOpen.current = false;
+              if (silenceTimer.current) clearTimeout(silenceTimer.current);
+              setMicListening(false);
+              setAiError("La dictée s'est interrompue. Le texte déjà reconnu a été conservé.");
+            }
+          }
+        }, 250);
+      } else {
+        if (silenceTimer.current) clearTimeout(silenceTimer.current);
+        setMicListening(false); speechRef.current = null;
+        if (lastTranscript) setAiText(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
+      }
     };
-    setAiError(""); setMicListening(true); try { recognition.start(); } catch { keepMicOpen.current = false; setMicListening(false); setAiError("Impossible de démarrer le microphone."); }
+    setAiError(""); setMicListening(true); stopAfterSilence();
+    try { recognition.start(); } catch {
+      keepMicOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      setMicListening(false); speechRef.current = null;
+      setAiError("Impossible de démarrer le microphone. Vérifiez son autorisation dans le navigateur.");
+    }
   }
 
   function click() {
@@ -311,7 +349,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
           <p className="muted pd-ai-copy">Décrivez votre envie : l'IA prépare vos choix, à vérifier avant la commande.</p>
           <textarea rows={2} maxLength={1600} value={aiText} onChange={(e) => setAiText(e.target.value)} placeholder="Expliquez librement ce que vous souhaitez commander…" />
           <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".35rem" }}>
-            <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}>{micListening ? <MicOff size={16} /> : <Mic size={16} />} {micListening ? "Arrêter le micro" : "Dicter"}</button>
+            <button type="button" className={`btn btn-light btn-sm ${micListening ? "active" : ""}`} style={micListening ? { background: "#2563eb", color: "#fff", borderColor: "#2563eb" } : undefined} aria-label={micListening ? "Arrêter la dictée" : "Dicter votre commande"} aria-pressed={micListening} title={micListening ? "Arrêter la dictée" : "Dicter votre commande"} onClick={dictate}>{micListening ? <Square size={14} fill="currentColor" /> : <Mic size={16} />} {micListening ? "Arrêter" : "Dicter"}</button>
             <button type="button" className="btn btn-primary btn-sm" disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}>{aiBusy ? "Compréhension…" : "Comprendre et sélectionner"}</button>
           </div>
           {(aiError || aiMessage) && <div ref={aiNoticeRef}>{aiError && <p className="err" role="alert">{aiError}</p>}{aiMessage && <p className="muted" role="status">{aiMessage}</p>}</div>}

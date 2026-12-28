@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageUploader } from "./ImageUploader";
-import { ImagePlus, Mic, MicOff, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2, Pause, Play, Square } from "lucide-react";
+import { ImagePlus, Mic, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2, Play, Square } from "lucide-react";
 
 type Draft = { form: Record<string, unknown>; missing: string[]; name: string; categories?: string[] };
 type Analysis = { dishes: Draft[]; questions: string[]; missingFields: string[] };
@@ -151,28 +151,86 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   }
 
   function toggleVoice() {
-    if (listening) { keepRecognitionOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); recognitionRef.current?.stop(); setListening(false); return; }
+    if (listening) {
+      keepRecognitionOpen.current = false;
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
     const w = window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
     const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Speech) { setChatError("La saisie vocale n'est pas prise en charge par ce navigateur. Vous pouvez utiliser le clavier ou un navigateur compatible."); return; }
+
     const recognition = new Speech();
-    recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
-    keepRecognitionOpen.current = true; finalRecognitionCount.current = 0;
+    const baseText = chatInput.trim();
+    let lastTranscript = "";
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    recognition.lang = "fr-FR";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    keepRecognitionOpen.current = true;
+    finalRecognitionCount.current = 0;
+
+    const stopAfterSilence = () => {
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      silenceTimer.current = setTimeout(() => {
+        keepRecognitionOpen.current = false;
+        if (restartTimer) clearTimeout(restartTimer);
+        recognition.stop();
+        setListening(false);
+      }, 3000);
+    };
+
     recognition.onresult = (event) => {
       const results = Array.from(event.results);
-      const spoken = results.slice(finalRecognitionCount.current).filter((item) => item[0]?.isFinal).map((item) => item[0]?.transcript || "").join(" ").trim();
-      finalRecognitionCount.current = results.filter((item) => item[0]?.isFinal).length;
-      if (spoken) setChatInput((current) => `${current}${current ? " " : ""}${spoken}`);
+      lastTranscript = results.map((item) => item[0]?.transcript || "").join(" ").trim();
+      const finalCount = results.filter((item) => item[0]?.isFinal).length;
+      finalRecognitionCount.current = finalCount;
+      if (lastTranscript) setChatInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
+      stopAfterSilence();
+    };
+    recognition.onerror = () => {
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(() => { keepRecognitionOpen.current = false; recognition.stop(); setListening(false); }, 2000);
+      keepRecognitionOpen.current = false;
+      setChatError("La reconnaissance vocale n'a pas abouti. Vérifiez l'autorisation du microphone et réessayez.");
+      setListening(false);
     };
-    recognition.onerror = () => { if (silenceTimer.current) clearTimeout(silenceTimer.current); keepRecognitionOpen.current = false; setChatError("La reconnaissance vocale a rencontré un problème. Vous pouvez relancer le microphone."); setListening(false); };
     recognition.onend = () => {
-      if (keepRecognitionOpen.current) window.setTimeout(() => { if (keepRecognitionOpen.current && recognitionRef.current === recognition) { finalRecognitionCount.current = 0; try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); } } }, 250);
-      else { if (silenceTimer.current) clearTimeout(silenceTimer.current); setListening(false); recognitionRef.current = null; }
+      if (keepRecognitionOpen.current) {
+        if (lastTranscript) {
+          const committed = `${baseText}${baseText ? " " : ""}${lastTranscript}`;
+          setChatInput(committed);
+        }
+        restartTimer = window.setTimeout(() => {
+          if (keepRecognitionOpen.current && recognitionRef.current === recognition) {
+            try { recognition.start(); } catch {
+              keepRecognitionOpen.current = false;
+              if (silenceTimer.current) clearTimeout(silenceTimer.current);
+              setListening(false);
+              setChatError("La dictée s'est interrompue. Le texte déjà reconnu a été conservé.");
+            }
+          }
+        }, 250);
+      } else {
+        if (silenceTimer.current) clearTimeout(silenceTimer.current);
+        setListening(false);
+        recognitionRef.current = null;
+        if (lastTranscript) setChatInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
+      }
     };
-    recognitionRef.current = recognition; setChatError(""); setListening(true);
-    try { recognition.start(); } catch { keepRecognitionOpen.current = false; setListening(false); recognitionRef.current = null; setChatError("Impossible de démarrer le microphone."); }
+    recognitionRef.current = recognition;
+    setChatError("");
+    setListening(true);
+    stopAfterSilence();
+    try { recognition.start(); }
+    catch {
+      keepRecognitionOpen.current = false;
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      setListening(false);
+      recognitionRef.current = null;
+      setChatError("Impossible de démarrer le microphone. Vérifiez son autorisation dans le navigateur.");
+    }
   }
 
   function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setChatError("Copie impossible dans ce navigateur.")); }
@@ -292,7 +350,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
           {m.imageSearchWidget ? <div style={{ marginTop: ".7rem", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "#fff" }}><div style={{ padding: ".45rem .65rem", fontSize: ".76rem", fontWeight: 800, borderBottom: "1px solid var(--line)" }}>Images trouvées par Google</div><iframe title="Images trouvées dans la recherche Google" srcDoc={m.imageSearchWidget} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" style={{ display: "block", width: "100%", height: 390, border: 0, background: "#fff" }} /></div> : null}
           {m.citations?.length ? <div style={{ display: "grid", gap: ".2rem", marginTop: ".6rem", fontSize: ".78rem" }}><strong>Sources consultées</strong>{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--flame)", overflowWrap: "anywhere" }}>{c.title}</a>)}</div> : null}
           {m.imageCandidates?.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", gap: ".5rem", marginTop: ".6rem" }}><strong style={{ gridColumn: "1 / -1" }}>Images trouvées — choisissez celle à importer</strong>{m.imageCandidates.map((candidate) => <div key={candidate.url} style={{ border: "1px solid var(--line)", borderRadius: 9, padding: ".35rem" }}><img src={candidate.url} alt={candidate.title} loading="lazy" style={{ width: "100%", height: 95, objectFit: "cover", borderRadius: 6 }} /><small>{candidate.title}</small><button type="button" className="btn btn-light btn-sm" disabled={imageImportBusy} onClick={() => void importCandidate(candidate.url)}>{imageImportBusy ? "Import…" : "Utiliser cette image"}</button></div>)}</div> : null}
-          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Mettre en pause" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Mettre en pause la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speakText(m.content)}>{speechPlaying && !speechPaused ? <Pause size={14}/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button>{speechPlaying && <button type="button" title="Arrêter la lecture" aria-label="Arrêter la lecture" onClick={stopSpeech}><Square size={14}/></button>}</>}</div>
+          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speechPlaying && !speechPaused ? stopSpeech() : speakText(m.content)}>{speechPlaying && !speechPaused ? <Square size={14} fill="currentColor"/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button></>}</div>
         </div>)}
         {chatBusy && <p className="muted">Gemini prépare sa réponse…</p>}
       </div>
@@ -304,7 +362,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}>
           <button type="button" className="btn btn-light btn-sm" onClick={() => fileInputRef.current?.click()} disabled={chatBusy || pendingImages.length >= 2}><ImagePlus size={16} /> Ajouter une image</button>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => void addImages(e.target.files)} />
-          <button type="button" className="btn btn-light btn-sm" onClick={toggleVoice} disabled={chatBusy}>{listening ? <MicOff size={16} /> : <Mic size={16} />}{listening ? "Arrêter" : "Parler"}</button>
+          <button type="button" className="btn btn-light btn-sm" onClick={toggleVoice} disabled={chatBusy} aria-label={listening ? "Arrêter la dictée" : "Parler"} title={listening ? "Arrêter la dictée" : "Parler"} style={listening ? { background: "#2563eb", color: "#fff", borderColor: "#2563eb", minWidth: 36, justifyContent: "center" } : undefined}>{listening ? <Square size={14} fill="currentColor" /> : <Mic size={16} />}{listening ? "" : "Parler"}</button>
           <label style={{ display: "inline-flex", alignItems: "center", gap: ".35rem", margin: 0, fontSize: ".82rem" }}><input type="checkbox" checked={searchEnabled} onChange={(e) => setSearchEnabled(e.target.checked)} /> <Search size={15} /> Recherche web + images</label>
           <span style={{ flex: 1 }} />
           <button className="btn btn-primary" disabled={chatBusy || (!chatInput.trim() && !pendingImages.length)}>{chatBusy ? "Envoi…" : "Envoyer"}</button>
