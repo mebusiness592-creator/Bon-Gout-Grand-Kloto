@@ -199,7 +199,7 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
     const recognition = new Speech();
     const baseText = aiText.trim();
     let lastTranscript = "";
-    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let restartTimer: number | null = null;
     speechRef.current = recognition; keepMicOpen.current = true; finalProductSpeechCount.current = 0;
     recognition.lang = "fr-FR"; recognition.interimResults = true; recognition.continuous = true;
     const stopAfterSilence = () => {

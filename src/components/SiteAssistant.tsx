@@ -127,7 +127,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     const rec = new Speech();
     const baseText = input.trim();
     let lastTranscript = "";
-    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let restartTimer: number | null = null;
     rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = true;
     keepListening.current = true; finalSpeechCount.current = 0;
     const stopAfterSilence = () => {
