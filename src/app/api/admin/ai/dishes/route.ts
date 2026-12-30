@@ -7,6 +7,7 @@ import { getSettings } from "@/lib/settings";
 import { prepare, RESOURCES } from "@/lib/resources";
 import { consumeAiQuota, generateJson, generateText } from "@/lib/ai/gemini";
 import { reconcileDish } from "@/lib/ai/dishExtract";
+import { categoryKey, findMatchingCategory } from "@/lib/ai/categoryMatch";
 import { diffProduct, scopeFields } from "@/lib/ai/productDiff";
 
 const itemObject = z.object({
@@ -51,14 +52,6 @@ type AiDishResponse = z.infer<typeof responseSchema>;
 const id = () => randomBytes(5).toString("hex");
 const normalize = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase();
 
-function categoryKey(value: string): string {
-  const key = normalize(value).replace(/[.,;:!?]+$/g, "").replace(/^cuisine\s+/i, "").replace(/\s+/g, " ").replace(/s$/, "");
-  if (/^africain(?:e)?$/.test(key)) return "africain";
-  if (/^europeen(?:ne)?$/.test(key)) return "europeen";
-  if (/^americain(?:e)?$/.test(key)) return "americain";
-  return key;
-}
-
 function recoverCategoryNames(
   aiNames: string[],
   sourceText: string,
@@ -67,35 +60,24 @@ function recoverCategoryNames(
   const requested = sourceText.match(/^\s*(?:[-*]\s*)?(?:cat[ée]gorie|sp[ée]cialit[ée]s?)\s*[:：]\s*([^\r\n]+)/im)?.[1]?.trim() || "";
   const candidates = [requested, ...aiNames].filter(Boolean);
   const matched = candidates
-    .map((candidate) => categories.find((category) => categoryKey(category.name) === categoryKey(candidate)))
+    .map((candidate) => findMatchingCategory(categories, candidate))
     .find(Boolean);
   return matched ? [matched.name] : [];
 }
 
 
-function generatedDescription(name: string, kind: "dish" | "variant") {
-  const clean = name.trim();
-  if (!clean) return "";
-  return kind === "dish"
-    ? `${clean} proposé par le Restaurant Bon Goût du Grand Kloto. Choisissez les options disponibles sur sa fiche pour composer votre commande.`
-    : `Variante « ${clean} » proposée au choix pour composer votre plat.`;
-}
-
 /** Vérifie la réponse de l'IA contre le texte réel de l'administrateur (voir lib/ai/dishExtract.ts). */
 function enrichAiDish(d: AiDish, sourceText: string, single: boolean): { dish: AiDish; warnings: string[] } {
   const { dish, warnings } = reconcileDish(d, sourceText, { single });
-  const named = {
-    ...dish,
-    description: dish.description.trim() || generatedDescription(dish.name, "dish"),
-    variants: dish.variants.map((v) => ({ ...v, description: v.description.trim() || generatedDescription(v.label, "variant") })),
-  };
-  return { dish: named, warnings };
+  // Les descriptions ne sont jamais fabriquées par le code. Gemini ne les rédige
+  // que si l'administrateur le demande explicitement dans son texte ou ses précisions.
+  return { dish: { ...dish, description: dish.description.trim(), variants: dish.variants.map((v) => ({ ...v, description: v.description.trim() })) }, warnings };
 }
 
 function makeForm(d: AiDish, categories: { _id: string; name: string }[], notes: string[] = []) {
   const missing = new Set<string>(notes);
   const categoryIds = d.categoryNames.flatMap((name) => {
-    const found = categories.find((c) => normalize(c.name) === normalize(name));
+    const found = findMatchingCategory(categories, name);
     if (!found) missing.add(`Spécialité « ${name} » : aucune correspondance exacte avec les spécialités existantes.`);
     return found ? [found._id] : [];
   });
@@ -164,7 +146,8 @@ RÈGLES ABSOLUES :
 - Chaque élément de variants, sauces, extras et drinks DOIT avoir un champ label non vide. N'en oublie aucun : compte les éléments du texte et vérifie que tu en renvoies autant.
 - Les viandes et les poissons ne sont JAMAIS des sauces. Pour une viande ou un poisson, free vaut true seulement si le texte dit explicitement « gratuit » ; sinon free=false et les prix restent null si le texte n'en donne pas.
 - Les PRÉCISIONS ultérieures de l'administrateur corrigent et complètent le texte initial et l'emportent en cas de conflit ; garde tout ce qui n'est pas corrigé et conserve les noms déjà reconnus.
-- N'invente JAMAIS un prix, une option, une catégorie, un ingrédient ou un détail factuel absent. Si la description du plat ou d'une variante n'est pas fournie, rédige une courte description neutre à partir du nom uniquement, sans inventer d'ingrédients, de méthode de cuisson ou de provenance.
+- DESCRIPTIONS : ne rédige aucune description de toi-même si l'administrateur ne te le demande pas explicitement. Si une description est fournie par l'administrateur, conserve-la fidèlement. Si l'administrateur demande explicitement de générer/rédiger/écrire des descriptions, rédige alors une description distincte et adaptée pour le plat principal et pour CHAQUE variante, sauce, viande, poisson, accompagnement et boisson concernés. La longueur doit être proportionnée à l'élément (courte pour un élément simple, plus développée pour une préparation complexe). Ne recopie jamais la même description en changeant seulement le nom. N'invente aucun ingrédient, recette, cuisson, provenance, goût ou caractéristique non fourni ; si le nom seul ne permet pas une description factuelle sûre, reste sobre et indique uniquement ce que le nom permet d'affirmer. Les descriptions sont du contenu rédigé par toi à la demande de l'humain, jamais des textes préfabriqués par le code.
+- N'invente JAMAIS un prix, une option, une catégorie, un ingrédient ou un détail factuel absent.
 - Ne déduis pas qu'une sauce est payante ou gratuite si le texte ne le dit pas clairement. Pour une sauce non précisée, utilise free=true uniquement si elle est explicitement dite gratuite ; sinon laisse free absent et indique l'incertitude dans missingFields.
 - Les variantes sont des choix de base du plat (ex. fufu igname / manioc) avec leur propre prix. Les formats de portion associés à une variante sont placés dans variants[].portionFormats.
 - Les formats de portions du plat entier, sans variantes, vont dans portionFormats.
@@ -295,7 +278,7 @@ export async function POST(req: NextRequest) {
         if (found !== categoryIds.length) return json({ error: "Une spécialité n'existe plus. Relancez l'analyse." }, 400);
       }
       const name = form.name.trim() ? form.name.trim().slice(0, 120) : "Brouillon sans nom";
-      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: true }, name, available: true, createdAt: new Date().toISOString(), aiGenerated: true });
+      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: false }, name, available: false, createdAt: new Date().toISOString(), aiGenerated: true });
     }
     if (!documents.length) return json({ error: "Aucun brouillon valide à créer." }, 400);
     const inserted = await db.collection("products").insertMany(documents, { ordered: true });

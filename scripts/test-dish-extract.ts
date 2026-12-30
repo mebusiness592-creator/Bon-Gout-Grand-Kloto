@@ -1,9 +1,16 @@
 // Tests hors ligne de la fiabilisation des plats générés par l'IA : `npx tsx scripts/test-dish-extract.ts`
 import { reconcileDish, parseSource, type AiDishLike, type AiItem } from "../src/lib/ai/dishExtract";
+import { categoryKey, findMatchingCategory } from "../src/lib/ai/categoryMatch";
 let fails = 0; const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log("  ÉCHEC :", m); } else console.log("  ok :", m); };
 const it = (label: string, extra: Partial<AiItem> = {}): AiItem => ({ label, description: "", priceMin: null, priceMax: null, portionFormats: [], ...extra });
 const dish = (o: Partial<AiDishLike>): AiDishLike => ({ name: "", description: "", variants: [], sauces: [], extras: [], drinks: [], ...o });
 const labels = (l: AiItem[]) => l.map((x) => x.label);
+
+console.log("0. Correspondance des spécialités existantes");
+const categories = [{ name: "Africains", id: "1" }, { name: "Européens", id: "2" }, { name: "Américains", id: "3" }];
+ok(categoryKey("AFRICAINE") === "africain", "AFRICAINE normalisée");
+ok(findMatchingCategory(categories, "AFRICAINE")?.id === "1", "AFRICAINE correspond à la catégorie existante Africains");
+ok(findMatchingCategory([{ name: "Spécialités Africains", id: "1" }], "AFRICAINE")?.id === "1", "préfixe Spécialités et pluriel acceptés");
 
 console.log("1. FUFU (texte du cahier des charges) avec une réponse IA défectueuse");
 const FUFU = `Plat : FUFU.
@@ -51,6 +58,27 @@ ok(r.extras.every((e) => e.free === false && e.priceMin === null && e.priceMax =
 ok(r.drinks.length === 0, "aucune boisson");
 ok(!r.sauces.some((s) => /CRÉER|VARIANTES/.test(s.label)), "consigne et titre non transformés en éléments");
 ok(r.description.startsWith("plat traditionnel africain"), "description du texte conservée");
+
+
+console.log("1b. Formulation exacte du test utilisateur : prix communs aux trois variantes");
+const ORIGINAL_TEST = `Je veux créer un plat appelé FUFU.
+Variantes du plat :
+1. FUFU D'IGNAME
+2. FUFU DE MANIOC
+3. FUFU DE BANANE
+Pour chacune des trois variantes :
+- Prix minimum : 500 FCFA
+- Prix maximum : 5 000 FCFA
+Sauces :
+1. SAUCE ARACHIDE
+2. SAUCE TOMATE
+3. SAUCE CLAIRE`;
+const originalParsed = parseSource(ORIGINAL_TEST);
+ok(originalParsed.sections.variants.length === 3, "les trois variantes numérotées sous « Variantes du plat » sont extraites");
+ok(originalParsed.sections.sauces.length === 3, "les trois sauces numérotées sont extraites");
+ok(originalParsed.sectionPrice.variants?.min === 500 && originalParsed.sectionPrice.variants?.max === 5000, "fourchette commune 500–5000 reconnue dans la formulation exacte");
+const originalReconciled = reconcileDish(dish({ variants: [it("FUFU D'IGNAME", { priceMin: 500 }), it("FUFU DE MANIOC", { priceMin: 500 }), it("FUFU DE BANANE", { priceMin: 500 })] }), ORIGINAL_TEST).dish;
+ok(originalReconciled.variants.length === 3 && originalReconciled.variants.every((v) => v.priceMin === 500 && v.priceMax === 5000), "les trois variantes récupèrent leur maximum de 5000 même si Gemini a renvoyé seulement 500");
 
 console.log("2. Éléments inventés par l'IA");
 const inv = reconcileDish(dish({ name: "SALADE", extras: [it("THON", { free: false, priceMin: 700, priceMax: 900 })] }), "Plat : Salade composée\nViandes et poissons :\n- Thon\n- Poulet");

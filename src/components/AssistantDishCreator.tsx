@@ -76,6 +76,8 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         setPendingDraftImage("");
       }
       setResult(d);
+      // La réponse a été prise en compte : vider le champ pour la prochaine question.
+      if (answers.trim()) setAnswers("");
     } catch { setError("Connexion impossible avec le serveur. Réessayez."); }
     finally { setBusy(false); }
   }
