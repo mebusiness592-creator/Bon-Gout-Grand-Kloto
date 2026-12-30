@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     }
     for (const group of groups) {
       const count = selected.filter((choice) => choice.groupId === group.id).length;
-      if ((group.required || group.role === "variant") && count === 0) return json({ error: `Choisissez ${group.label} pour « ${product.name} ».` }, 400);
+      if (group.required && count === 0) return json({ error: `Choisissez ${group.label} pour « ${product.name} ».` }, 400);
       if (!group.multiple && count > 1) return json({ error: `Un seul choix est possible pour ${group.label}.` }, 400);
     }
     if (product.requireMandatoryExtra === true) {

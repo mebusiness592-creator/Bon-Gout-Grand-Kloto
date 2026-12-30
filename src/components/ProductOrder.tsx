@@ -257,7 +257,8 @@ export function ProductOrder({ p, aiEnabled = false, classicModeEnabled = false,
       if (!selectedPreset) return fail("Choisissez un plat déjà composé.", "presets");
       if (add({ productId: p._id, name: p.name, price: selectedPreset.price, image: selectedPreset.image || media.find((u) => !/\.(mp4|webm|mov)(\?.*)?$/i.test(u)), section: p.section, options: [], variantLabel: selectedPreset.name, composedDishId: selectedPreset.id, composedDishName: selectedPreset.name, composedDishDescription: selectedPreset.description || "", composedDishComponents: selectedPreset.components }, qtyNumber)) { setDone(true); setTimeout(() => setDone(false), 1800); } return;
     }
-    if (hasVariants && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
+    if (hasVariants && vg?.required && (!selectedVariants.length || !vPriced)) return fail("Veuillez choisir au moins une variante dont le prix est correctement configuré.", vg?.id);
+    if (hasVariants && selectedVariants.length > 0 && !vPriced) return fail("Vérifiez le prix des variantes sélectionnées.", vg?.id);
     if (missingVariantFormats) {
       const missing = variantsNeedFormat.find((it) => !(selectedVariantFormatsState[it.id]?.length));
       return fail(`Veuillez choisir un format pour la variante « ${missing?.label || "sélectionnée"} ».`, vg?.id);

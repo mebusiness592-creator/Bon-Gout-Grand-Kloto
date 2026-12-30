@@ -13,7 +13,7 @@ export type Product = {
 };
 /** Un accompagnement : sans prix (inclus), prix fixe (min seul) ou montant choisi par le client entre priceMin et priceMax. */
 /** free : true = élément offert (sauce ou accompagnement), false = élément payant. */
-export type OptionItem = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean; requiredForOrder?: boolean; portionFormats?: PortionFormat[] };
+export type OptionItem = { id: string; label: string; image?: string; description?: string; priceMin?: number | null; priceMax?: number | null; free?: boolean; requiredForOrder?: boolean; portionFormatsEnabled?: boolean; portionFormats?: PortionFormat[] };
 /** Un groupe d'accompagnements (ex. « Sauce », « Viande »). multiple = plusieurs choix possibles ; required = au moins un choix. */
 /** role : « variant » = variante du plat (son montant remplace le prix du plat), « sauce », « extra » = viande / poisson / accompagnement. Sans rôle = ancien groupe libre. */
 export type OptionRole = "variant" | "sauce" | "extra";

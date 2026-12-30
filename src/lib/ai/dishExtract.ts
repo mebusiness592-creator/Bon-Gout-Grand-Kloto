@@ -19,7 +19,7 @@ export type ParsedSource = {
   sectionPrice: Partial<Record<Section, { min: number; max?: number }>>;
   globalFreeSauces: boolean;
 };
-export type AiItem = { label: string; description: string; priceMin: number | null; priceMax: number | null; free?: boolean; requiredForOrder?: boolean; portionFormats: { name: string; price: number | null }[] };
+export type AiItem = { label: string; description: string; priceMin: number | null; priceMax: number | null; free?: boolean; requiredForOrder?: boolean; portionFormatsEnabled?: boolean; portionFormats: { name: string; price: number | null }[] };
 export type AiDishLike = { name: string; description: string; variants: AiItem[]; sauces: AiItem[]; extras: AiItem[]; drinks: AiItem[] };
 
 /** Minuscules, sans accents ni ligatures, apostrophes unifiées : sert uniquement aux comparaisons. */
@@ -47,7 +47,7 @@ function headingOf(raw: string): Heading | null {
   const colon = t0.search(/[:：]/);
   const pre = colon >= 0 ? t0.slice(0, colon) : t0;
   const inline = colon >= 0 ? t0.slice(colon + 1).trim() : "";
-  const p = norm(pre).replace(/[.\s]+$/, "").replace(/\s+du\s+plat$/, "");
+  const p = norm(pre).replace(/[.\s]+$/, "");
   // « Accompagnements (boissons) » / « Accompagnements (viandes et poissons) »
   const acc = /^accompagnements?\s*\(\s*(boissons?|viandes?[^)]*|poissons?[^)]*)\)$/.exec(p);
   let section: Section | null = null;
@@ -116,26 +116,6 @@ export function parseSource(text: string): ParsedSource {
   }
   const name = /^[\s*#>-]*(?:plat|nom(?:\s+du\s+plat)?)\s*[:：]\s*(.+?)\s*$/im.exec(text)?.[1]?.replace(/\*+/g, "").replace(/[.\s]+$/, "").trim();
   const description = /^[\s*#>-]*description(?:\s+du\s+plat)?\s*[:：]\s*(.+?)\s*$/im.exec(text)?.[1]?.replace(/\*+/g, "").trim();
-  // Une fourchette formulée en phrase (« pour chacune des variantes, prix minimum… prix maximum… »)
-  // s'applique à tous les éléments de cette rubrique, même si Gemini ne renvoie que le minimum.
-  const sectionTerms: Record<Section, string> = {
-    variants: "variantes?|declinaisons?",
-    sauces: "sauces?",
-    extras: "viandes?(?:\\s+et\\s+poissons?)?|poissons?(?:\\s+et\\s+viandes?)?|accompagnements?",
-    drinks: "boissons?",
-  };
-  for (const section of SECTIONS) {
-    const term = sectionTerms[section];
-    const scoped = new RegExp(`(?:pour\\s+(?:chaque|chacune|chacun)\\s+(?:(?:des?|les)\\s+)?(?:\\w+\\s+)?(?:${term})|(?:${term})[^\\n]{0,100}\\bchacun(?:e)?\\b)[\\s\\S]{0,180}`, "i").exec(text);
-    if (!scoped) continue;
-    const local = scoped[0];
-    const min = /prix\s+minimum[^0-9]{0,20}(\d[\d\s.\u00a0\u202f]*)/i.exec(local);
-    const max = /prix\s+maximum[^0-9]{0,20}(\d[\d\s.\u00a0\u202f]*)/i.exec(local);
-    if (min && max) {
-      const minValue = toInt(min[1]), maxValue = toInt(max[1]);
-      if (Number.isFinite(minValue) && Number.isFinite(maxValue) && maxValue >= minValue) sectionPrice[section] = { min: minValue, max: maxValue };
-    }
-  }
   const globalFreeSauces = /\bsauces?\b[^.\n]{0,40}\b(?:gratuit|inclus)/i.test(norm(text)) && !/\bsauces?\b[^.\n]{0,40}\bpayant/i.test(norm(text));
   return { ...(name ? { name } : {}), ...(description ? { description } : {}), sections, sectionPrice, globalFreeSauces };
 }
@@ -224,7 +204,7 @@ function finalize(s: Section, item: AiItem, p: Parsed | undefined, parsed: Parse
   // Prix : celui de la ligne du texte, sinon celui de la rubrique, sinon celui de l'IA SEULEMENT s'il figure dans le texte.
   const section = parsed.sectionPrice[s];
   if (p?.priceMin !== undefined) { next.priceMin = p.priceMin; next.priceMax = p.priceMax ?? null; }
-  else if (section) { next.priceMin = section.min; next.priceMax = section.max ?? null; }
+  else if (section && item.priceMin === null) { next.priceMin = section.min; next.priceMax = section.max ?? null; }
   else {
     const bad = [item.priceMin, item.priceMax].some((v) => typeof v === "number" && !nums.has(v));
     if (bad) { next.priceMin = null; next.priceMax = null; warnings.push(`Prix de « ${next.label} » retiré : il ne figure pas dans votre texte.`); }

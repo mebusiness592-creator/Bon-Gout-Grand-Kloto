@@ -7,13 +7,12 @@ import { getSettings } from "@/lib/settings";
 import { prepare, RESOURCES } from "@/lib/resources";
 import { consumeAiQuota, generateJson, generateText } from "@/lib/ai/gemini";
 import { reconcileDish } from "@/lib/ai/dishExtract";
-import { categoryKey, findMatchingCategory } from "@/lib/ai/categoryMatch";
 import { diffProduct, scopeFields } from "@/lib/ai/productDiff";
 
 const itemObject = z.object({
   label: z.string().trim().max(80).default(""), description: z.string().max(600).default(""),
   priceMin: z.number().int().min(0).max(100_000_000).nullable().default(null), priceMax: z.number().int().min(0).max(100_000_000).nullable().default(null),
-  free: z.boolean().optional(), requiredForOrder: z.boolean().optional(),
+  free: z.boolean().optional(), requiredForOrder: z.boolean().optional(), portionFormatsEnabled: z.boolean().optional(),
   portionFormats: z.array(z.object({ name: z.string().max(60), price: z.number().int().min(0).max(100_000_000).nullable().default(null) })).max(30).default([]),
 });
 // Le modèle renomme parfois « label » (name, nom, title) : on récupère le nom au lieu de le perdre en « Sans nom ».
@@ -26,7 +25,7 @@ const aiDishSchema = z.object({
   priceMin: z.string().max(20).regex(/^\d*$/).default(""), priceMax: z.string().max(20).regex(/^\d*$/).default(""), promoPrice: z.string().max(20).regex(/^\d*$/).default(""),
   variants: z.array(itemSchema).max(12).default([]), sauces: z.array(itemSchema).max(40).default([]), extras: z.array(itemSchema).max(40).default([]), drinks: z.array(itemSchema).max(40).default([]),
   others: z.array(z.object({ label: z.string().max(60), required: z.boolean().default(false), multiple: z.boolean().default(false), items: z.array(itemSchema).min(1).max(40) })).max(10).default([]),
-  vMulti: z.boolean().default(true), sMulti: z.boolean().default(true), sReq: z.boolean().default(false), eMulti: z.boolean().default(true), eReq: z.boolean().default(false), dMulti: z.boolean().default(true), dReq: z.boolean().default(false),
+  vMulti: z.boolean().default(true), vReq: z.boolean().default(true), sMulti: z.boolean().default(true), sReq: z.boolean().default(false), eMulti: z.boolean().default(true), eReq: z.boolean().default(false), dMulti: z.boolean().default(true), dReq: z.boolean().default(false),
   requireMandatoryExtra: z.boolean().default(false),
   portionFormats: z.array(z.object({ name: z.string().max(60), price: z.number().int().min(0).max(100_000_000).nullable().default(null) })).max(30).default([]),
   composedDishes: z.array(z.object({ name: z.string().max(100), description: z.string().max(600).default(""), price: z.number().int().min(0).max(100_000_000).default(0), components: z.array(z.string().max(100)).max(20).default([]) })).max(20).default([]),
@@ -35,13 +34,13 @@ const aiDishSchema = z.object({
 });
 const aiUpdateSchema = RESOURCES.plats.base.pick({ name: true, description: true, priceText: true, variants: true, optionGroups: true, portionFormats: true, composedDishes: true }).partial();
 const responseSchema = z.object({ dishes: z.array(aiDishSchema).min(1).max(10), questions: z.array(z.string().max(300)).max(3).default([]), missingFields: z.array(z.string().max(160)).max(50).default([]) });
-const draftItemSchema = z.object({ id: z.string().min(1).max(40), label: z.string().max(80), description: z.string().max(600).optional(), image: z.string().max(600).optional(), priceMin: z.number().int().nullable().optional(), priceMax: z.number().int().nullable().optional(), free: z.boolean().optional(), requiredForOrder: z.boolean().optional(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(60), price: z.number().int().min(0) })).max(30).optional() });
+const draftItemSchema = z.object({ id: z.string().min(1).max(40), label: z.string().max(80), description: z.string().max(600).optional(), image: z.string().max(600).optional(), priceMin: z.number().int().nullable().optional(), priceMax: z.number().int().nullable().optional(), free: z.boolean().optional(), requiredForOrder: z.boolean().optional(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(60), price: z.number().int().min(0).nullable() })).max(30).optional(), portionFormatsEnabled: z.boolean().optional() });
 const draftFormSchema = z.object({
   name: z.string().max(120), description: z.string().max(2000), categoryIds: z.array(z.string().length(24)).max(10), priceMin: z.string().max(20), priceMax: z.string().max(20), promoPrice: z.string().max(20),
   main: z.string().max(600), gallery: z.array(z.string().max(600)).max(7), videos: z.array(z.string().max(600)).max(4),
   variants: z.array(draftItemSchema).max(12), sauces: z.array(draftItemSchema).max(40), extras: z.array(draftItemSchema).max(40), drinks: z.array(draftItemSchema).max(40).default([]),
   others: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().max(60), role: z.enum(["variant", "sauce", "extra"]).optional(), required: z.boolean(), multiple: z.boolean(), items: z.array(draftItemSchema).max(40) })).max(10),
-  vMulti: z.boolean(), sMulti: z.boolean(), sReq: z.boolean(), eMulti: z.boolean(), eReq: z.boolean(), dMulti: z.boolean().default(true), dReq: z.boolean().default(false), requireMandatoryExtra: z.boolean(),
+  vMulti: z.boolean(), vReq: z.boolean().default(true), sMulti: z.boolean(), sReq: z.boolean(), eMulti: z.boolean(), eReq: z.boolean(), dMulti: z.boolean().default(true), dReq: z.boolean().default(false), requireMandatoryExtra: z.boolean(),
   composedDishes: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(100), description: z.string().max(600).optional(), image: z.string().max(600).optional(), price: z.number().int().min(0), components: z.array(z.string().max(100)).max(20) })).max(20),
   portionFormatsEnabled: z.boolean(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().max(60), price: z.number().int().min(0) })).max(30),
   mealTime: z.string().max(10), dailyPushReference: z.boolean(), available: z.boolean(), featured: z.boolean(), homeFeatured: z.boolean(),
@@ -52,6 +51,14 @@ type AiDishResponse = z.infer<typeof responseSchema>;
 const id = () => randomBytes(5).toString("hex");
 const normalize = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase();
 
+function categoryKey(value: string): string {
+  const key = normalize(value).replace(/[.,;:!?]+$/g, "").replace(/^cuisine\s+/i, "").replace(/^specialites?\s+/i, "").replace(/\s+/g, " ").replace(/s$/, "");
+  if (/^africain(?:e)?$/.test(key)) return "africain";
+  if (/^europeen(?:ne)?$/.test(key)) return "europeen";
+  if (/^americain(?:e)?$/.test(key)) return "americain";
+  return key;
+}
+
 function recoverCategoryNames(
   aiNames: string[],
   sourceText: string,
@@ -60,7 +67,7 @@ function recoverCategoryNames(
   const requested = sourceText.match(/^\s*(?:[-*]\s*)?(?:cat[ée]gorie|sp[ée]cialit[ée]s?)\s*[:：]\s*([^\r\n]+)/im)?.[1]?.trim() || "";
   const candidates = [requested, ...aiNames].filter(Boolean);
   const matched = candidates
-    .map((candidate) => findMatchingCategory(categories, candidate))
+    .map((candidate) => categories.find((category) => categoryKey(category.name) === categoryKey(candidate)))
     .find(Boolean);
   return matched ? [matched.name] : [];
 }
@@ -69,15 +76,13 @@ function recoverCategoryNames(
 /** Vérifie la réponse de l'IA contre le texte réel de l'administrateur (voir lib/ai/dishExtract.ts). */
 function enrichAiDish(d: AiDish, sourceText: string, single: boolean): { dish: AiDish; warnings: string[] } {
   const { dish, warnings } = reconcileDish(d, sourceText, { single });
-  // Les descriptions ne sont jamais fabriquées par le code. Gemini ne les rédige
-  // que si l'administrateur le demande explicitement dans son texte ou ses précisions.
-  return { dish: { ...dish, description: dish.description.trim(), variants: dish.variants.map((v) => ({ ...v, description: v.description.trim() })) }, warnings };
+  return { dish, warnings };
 }
 
 function makeForm(d: AiDish, categories: { _id: string; name: string }[], notes: string[] = []) {
   const missing = new Set<string>(notes);
   const categoryIds = d.categoryNames.flatMap((name) => {
-    const found = findMatchingCategory(categories, name);
+    const found = categories.find((c) => categoryKey(c.name) === categoryKey(name));
     if (!found) missing.add(`Spécialité « ${name} » : aucune correspondance exacte avec les spécialités existantes.`);
     return found ? [found._id] : [];
   });
@@ -88,7 +93,7 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[], notes:
   if (d.promoPrice.trim() && !d.priceMin.trim() && !d.variants.length) missing.add("Vérifier le prix promotionnel : le prix normal du plat manque.");
   if (d.variants.some((v) => !v.label.trim() || v.priceMin === null)) missing.add("Une ou plusieurs variantes ont un nom ou un prix minimum manquant.");
   if (d.variants.some((v) => v.priceMin !== null && v.priceMax !== null && v.priceMax < v.priceMin)) missing.add("Vérifier les intervalles de prix des variantes : un maximum est inférieur à son minimum.");
-  if (d.variants.some((v) => v.portionFormats.some((f) => !f.name.trim() || f.price === null))) missing.add("Un format de portion associé à une variante a un nom ou un prix à compléter.");
+  if (d.variants.some((v) => (v.portionFormatsEnabled && !v.portionFormats.length) || v.portionFormats.some((f) => !f.name.trim() || f.price === null))) missing.add("Un format de portion associé à une variante a un nom ou un prix à compléter.");
   if (d.sauces.some((v) => v.free === undefined)) missing.add("Confirmer si une ou plusieurs sauces sont gratuites ou payantes.");
   if (d.sauces.some((v) => !v.label.trim())) missing.add("Le nom d'une ou plusieurs sauces est à compléter.");
   if (d.sauces.some((v) => v.free === false && v.priceMin === null)) missing.add("Le prix minimum d'une ou plusieurs sauces payantes est à compléter.");
@@ -106,12 +111,12 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[], notes:
   if (d.portionFormats.some((v) => !v.name.trim() || v.price === null)) missing.add("Un format de portion du plat a un nom ou un prix à compléter.");
   if (d.others.some((g) => !g.label.trim() || g.items.some((v) => !v.label.trim()))) missing.add("Un groupe d'options personnalisé comporte un nom manquant.");
   if (d.composedDishes.some((v) => !v.name.trim() || !v.price || !v.components.length)) missing.add("Une recette déjà composée a un nom, un prix ou des composants à compléter.");
-  const makeItems = (list: typeof d.variants) => list.map((v) => ({ id: id(), label: v.label.toLocaleUpperCase("fr-FR"), description: v.description, image: "", priceMin: v.priceMin, priceMax: v.priceMax, ...(v.free === undefined ? {} : { free: v.free }), ...(v.requiredForOrder ? { requiredForOrder: true } : {}), ...(v.portionFormats.length ? { portionFormats: v.portionFormats.map((f) => ({ id: id(), name: f.name.toLocaleUpperCase("fr-FR"), price: f.price ?? 0 })) } : {}) }));
+  const makeItems = (list: typeof d.variants) => list.map((v) => ({ id: id(), label: v.label.toLocaleUpperCase("fr-FR"), description: v.description, image: "", priceMin: v.priceMin, priceMax: v.priceMax, ...(v.free === undefined ? {} : { free: v.free }), ...(v.requiredForOrder ? { requiredForOrder: true } : {}), ...(v.portionFormatsEnabled || v.portionFormats.length ? { portionFormatsEnabled: true, portionFormats: v.portionFormats.map((f) => ({ id: id(), name: f.name.toLocaleUpperCase("fr-FR"), price: f.price })) } : {}) }));
   const form = {
     name: d.name.toLocaleUpperCase("fr-FR"), description: d.description, categoryIds, priceMin: d.variants.length ? "" : d.priceMin, priceMax: d.variants.length ? "" : d.priceMax, promoPrice: d.promoPrice,
     main: "", gallery: [] as string[], videos: [] as string[], variants: makeItems(d.variants), sauces: makeItems(d.sauces).map((v, i) => d.sauces[i].free === undefined ? { ...v, free: false } : v), extras: makeItems(d.extras), drinks: makeItems(d.drinks),
     others: [],
-    vMulti: d.vMulti, sMulti: d.sMulti, sReq: d.sReq, eMulti: d.eMulti, eReq: d.eReq, dMulti: d.dMulti, dReq: d.dReq, requireMandatoryExtra: d.requireMandatoryExtra,
+    vMulti: d.vMulti, vReq: d.vReq, sMulti: d.sMulti, sReq: d.sReq, eMulti: d.eMulti, eReq: d.eReq, dMulti: d.dMulti, dReq: d.dReq, requireMandatoryExtra: d.requireMandatoryExtra,
     composedDishes: d.composedDishes.map((v) => ({ id: id(), name: v.name.toLocaleUpperCase("fr-FR"), description: v.description, image: "", price: v.price, components: v.components })),
     portionFormatsEnabled: d.portionFormats.length > 0, portionFormats: d.portionFormats.map((v) => ({ id: id(), name: v.name.toLocaleUpperCase("fr-FR"), price: v.price ?? 0 })),
     mealTime: d.mealTime, dailyPushReference: d.dailyPushReference, available: true, featured: d.featured, homeFeatured: d.homeFeatured,
@@ -120,7 +125,7 @@ function makeForm(d: AiDish, categories: { _id: string; name: string }[], notes:
 }
 
 const STR = { type: "STRING" }, BOOL = { type: "BOOLEAN" }, INT_OR_NULL = { type: "INTEGER", nullable: true };
-const ITEM_SCHEMA = { type: "OBJECT", properties: { label: STR, description: STR, priceMin: INT_OR_NULL, priceMax: INT_OR_NULL, free: BOOL, requiredForOrder: BOOL, portionFormats: { type: "ARRAY", items: { type: "OBJECT", properties: { name: STR, price: INT_OR_NULL }, required: ["name"] } } }, required: ["label"] };
+const ITEM_SCHEMA = { type: "OBJECT", properties: { label: STR, description: STR, priceMin: INT_OR_NULL, priceMax: INT_OR_NULL, free: BOOL, requiredForOrder: BOOL, portionFormatsEnabled: BOOL, portionFormats: { type: "ARRAY", items: { type: "OBJECT", properties: { name: STR, price: INT_OR_NULL }, required: ["name"] } } }, required: ["label"] };
 const LIST = (items: object) => ({ type: "ARRAY", items });
 /** Schéma imposé à Gemini : les noms de champs ne peuvent plus varier, « label » est obligatoire pour chaque élément. */
 const GEMINI_DISH_SCHEMA = {
@@ -129,7 +134,7 @@ const GEMINI_DISH_SCHEMA = {
     dishes: LIST({ type: "OBJECT", properties: {
       name: STR, description: STR, categoryNames: LIST(STR), priceMin: STR, priceMax: STR, promoPrice: STR,
       variants: LIST(ITEM_SCHEMA), sauces: LIST(ITEM_SCHEMA), extras: LIST(ITEM_SCHEMA), drinks: LIST(ITEM_SCHEMA),
-      vMulti: BOOL, sMulti: BOOL, sReq: BOOL, eMulti: BOOL, eReq: BOOL, dMulti: BOOL, dReq: BOOL, requireMandatoryExtra: BOOL,
+      vMulti: BOOL, vReq: BOOL, sMulti: BOOL, sReq: BOOL, eMulti: BOOL, eReq: BOOL, dMulti: BOOL, dReq: BOOL, requireMandatoryExtra: BOOL,
       portionFormats: LIST({ type: "OBJECT", properties: { name: STR, price: INT_OR_NULL }, required: ["name"] }),
       composedDishes: LIST({ type: "OBJECT", properties: { name: STR, description: STR, price: { type: "INTEGER" }, components: LIST(STR) }, required: ["name"] }),
       mealTime: STR, dailyPushReference: BOOL, featured: BOOL, homeFeatured: BOOL,
@@ -146,19 +151,18 @@ RÈGLES ABSOLUES :
 - Chaque élément de variants, sauces, extras et drinks DOIT avoir un champ label non vide. N'en oublie aucun : compte les éléments du texte et vérifie que tu en renvoies autant.
 - Les viandes et les poissons ne sont JAMAIS des sauces. Pour une viande ou un poisson, free vaut true seulement si le texte dit explicitement « gratuit » ; sinon free=false et les prix restent null si le texte n'en donne pas.
 - Les PRÉCISIONS ultérieures de l'administrateur corrigent et complètent le texte initial et l'emportent en cas de conflit ; garde tout ce qui n'est pas corrigé et conserve les noms déjà reconnus.
-- DESCRIPTIONS : ne rédige aucune description de toi-même si l'administrateur ne te le demande pas explicitement. Si une description est fournie par l'administrateur, conserve-la fidèlement. Si l'administrateur demande explicitement de générer/rédiger/écrire des descriptions, rédige alors une description distincte et adaptée pour le plat principal et pour CHAQUE variante, sauce, viande, poisson, accompagnement et boisson concernés. La longueur doit être proportionnée à l'élément (courte pour un élément simple, plus développée pour une préparation complexe). Ne recopie jamais la même description en changeant seulement le nom. N'invente aucun ingrédient, recette, cuisson, provenance, goût ou caractéristique non fourni ; si le nom seul ne permet pas une description factuelle sûre, reste sobre et indique uniquement ce que le nom permet d'affirmer. Les descriptions sont du contenu rédigé par toi à la demande de l'humain, jamais des textes préfabriqués par le code.
-- N'invente JAMAIS un prix, une option, une catégorie, un ingrédient ou un détail factuel absent.
+- N'invente JAMAIS un prix, une option, une catégorie, un ingrédient ou un détail factuel absent. Ne génère aucune description si l’administrateur ne demande pas explicitement de rédiger des descriptions. Si une description est fournie, conserve-la. Si l’administrateur demande des descriptions, rédige-les individuellement à partir des seules informations disponibles, sans inventer d’ingrédients, de méthode de cuisson ou de provenance.
 - Ne déduis pas qu'une sauce est payante ou gratuite si le texte ne le dit pas clairement. Pour une sauce non précisée, utilise free=true uniquement si elle est explicitement dite gratuite ; sinon laisse free absent et indique l'incertitude dans missingFields.
 - Les variantes sont des choix de base du plat (ex. fufu igname / manioc) avec leur propre prix. Les formats de portion associés à une variante sont placés dans variants[].portionFormats.
 - Les formats de portions du plat entier, sans variantes, vont dans portionFormats.
 - Les sauces vont exclusivement dans sauces. Les viandes, poissons et accompagnements vont exclusivement dans extras. Les boissons vont exclusivement dans drinks. Ne mélange jamais ces groupes.
 - Les recettes complètes déjà composées par le restaurant vont dans composedDishes, avec leur prix complet et leurs composants seulement si le texte les donne.
 - Le formulaire visible ne permet pas de créer des groupes personnalisés supplémentaires : laisse others vide. Si le texte contient un élément qui ne correspond pas à variante, sauce, accompagnement ou recette composée, signale-le dans missingFields au lieu de le ranger dans un champ caché.
-- categoryNames doit contenir uniquement des noms présents dans la liste des spécialités fournie. Si aucune correspondance exacte n'existe, ne crée rien : laisse categoryNames vide et signale-le.
+- categoryNames doit désigner les spécialités existantes fournies. Accepte les variantes grammaticales et singulier/pluriel (ex. AFRICAINE = Spécialités Africains) et renvoie le nom exact de la spécialité existante.
 - Questions : maximum 3, courtes, seulement lorsqu'une ambiguïté change la structure ou le prix. Ne questionne pas pour les images/vidéos (elles seront ajoutées par l'administrateur). Les informations simplement absentes vont dans missingFields, pas nécessairement en question.
 - Ne mets jamais de photos ni d'URL : main, galerie et vidéos sont gérés par le formulaire humain.
 - Tous les noms de champs de menu (plat, variantes, sauces, viandes, poissons, accompagnements, boissons, portions et recettes composées) doivent être renvoyés en MAJUSCULES. Le serveur applique aussi cette règle.
-- Les champs booléens sans indication explicite gardent ces valeurs : vMulti=true, sMulti=true, sReq=false, eMulti=true, eReq=false, dMulti=true, dReq=false, requireMandatoryExtra=false, dailyPushReference=false, featured=false, homeFeatured=false.
+- Les champs booléens sans indication explicite gardent ces valeurs : vMulti=true, vReq=true, sMulti=true, sReq=false, eMulti=true, eReq=false, dMulti=true, dReq=false, requireMandatoryExtra=false, dailyPushReference=false, featured=false, homeFeatured=false.
 - mealTime vaut "matin", "midi", "soir" uniquement si explicitement indiqué, sinon "".
 
 Retourne uniquement le JSON demandé avec dishes, questions et missingFields. Chaque plat doit renseigner tous les champs du schéma. Pour prixMin/prixMax/promoPrice, utilise des chaînes numériques sans séparateur ni devise ; vide si absent. Les montants sont des entiers FCFA. Pour un prix fixe, prixMin contient le montant et prixMax reste vide. Pour une fourchette, les deux sont renseignés.`;
@@ -278,7 +282,7 @@ export async function POST(req: NextRequest) {
         if (found !== categoryIds.length) return json({ error: "Une spécialité n'existe plus. Relancez l'analyse." }, 400);
       }
       const name = form.name.trim() ? form.name.trim().slice(0, 120) : "Brouillon sans nom";
-      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: false }, name, available: false, createdAt: new Date().toISOString(), aiGenerated: true });
+      documents.push({ section: "restaurant", draft: true, draftData: { ...form, available: true }, name, available: true, createdAt: new Date().toISOString(), aiGenerated: true });
     }
     if (!documents.length) return json({ error: "Aucun brouillon valide à créer." }, 400);
     const inserted = await db.collection("products").insertMany(documents, { ordered: true });

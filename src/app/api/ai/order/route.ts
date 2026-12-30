@@ -310,7 +310,7 @@ Retourne uniquement la sélection correspondant à ce plat. Utilise uniquement l
       for (const g of groups) {
         const n = counts.get(g.id) || 0;
 
-        if ((g.required || g.role === "variant") && n === 0) {
+        if (g.required && n === 0) {
           needsManual.push(`Choisir ${g.label}.`);
         }
 

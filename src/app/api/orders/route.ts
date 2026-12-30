@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
       }
       for (const g of groups) {
         const n = chosen.filter((c) => c.groupId === g.id).length;
-        if ((g.required || g.role === "variant") && n === 0) return json({ error: `Choisissez au moins un élément : ${g.label} (« ${p.name} »).` }, 400);
+        if (g.required && n === 0) return json({ error: `Choisissez au moins un élément : ${g.label} (« ${p.name} »).` }, 400);
         if (!g.multiple && n > 1) return json({ error: `Un seul choix possible pour ${g.label}.` }, 400);
       }
       if (p.requireMandatoryExtra === true) {
