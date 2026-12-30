@@ -151,6 +151,10 @@ function traceable(label: string, srcNorm: string): number {
 }
 const numbersIn = (text: string) => new Set((text.match(/\d[\d\s.\u00a0\u202f]*\d|\d/g) || []).map((x) => toInt(x)).filter((n) => Number.isFinite(n)));
 const upper = (s: string) => s.toLocaleUpperCase("fr-FR");
+const caseTerms = "(?:majuscules?|minuscules?|casse|premi[eè]re\\s+lettre|premier\\s+caract[eè]re|initiale)";
+const hasExplicitCaseRequest = (source: string, target: string) =>
+  /\b(?:tous les noms|tous les libell[eé]s|tout le menu|tout en)\b/i.test(source) && new RegExp(caseTerms, "i").test(source)
+  || new RegExp(`(?:${target}).{0,70}${caseTerms}|${caseTerms}.{0,70}(?:${target})`, "i").test(source);
 
 /** `single` = le texte décrit un seul plat : les éléments oubliés sont alors ajoutés et le nom / la description du texte priment. */
 export function reconcileDish<T extends AiDishLike>(d: T, source: string, opts: { single?: boolean } = {}): { dish: T; warnings: string[] } {
@@ -196,11 +200,13 @@ export function reconcileDish<T extends AiDishLike>(d: T, source: string, opts: 
 
   const name = single && parsed.name && norm(parsed.name) !== norm(d.name) ? parsed.name : d.name;
   const description = single && parsed.description ? parsed.description : d.description;
-  return { dish: { ...d, name: name.trim() ? upper(name.trim()) : "", description, variants: out.variants, sauces: out.sauces, extras: out.extras, drinks: out.drinks }, warnings };
+  const applyDefaultCase = (items: AiItem[], target: string) => hasExplicitCaseRequest(source, target) ? items : items.map((item) => ({ ...item, label: upper(item.label) }));
+  const dishName = hasExplicitCaseRequest(source, "(?:nom du plat|nom du produit|plat)") ? name.trim() : upper(name.trim());
+  return { dish: { ...d, name: name.trim() ? dishName : "", description, variants: applyDefaultCase(out.variants, "variantes?|options? de base"), sauces: applyDefaultCase(out.sauces, "sauces?"), extras: applyDefaultCase(out.extras, "viandes?|poissons?|accompagnements?"), drinks: applyDefaultCase(out.drinks, "boissons?") }, warnings };
 }
 
 function finalize(s: Section, item: AiItem, p: Parsed | undefined, parsed: ParsedSource, nums: Set<number>, warnings: string[]): AiItem {
-  const next: AiItem = { ...item, label: upper(item.label.trim()) };
+  const next: AiItem = { ...item, label: item.label.trim() };
   // Prix : celui de la ligne du texte, sinon celui de la rubrique, sinon celui de l'IA SEULEMENT s'il figure dans le texte.
   const section = parsed.sectionPrice[s];
   if (p?.priceMin !== undefined) { next.priceMin = p.priceMin; next.priceMax = p.priceMax ?? null; }

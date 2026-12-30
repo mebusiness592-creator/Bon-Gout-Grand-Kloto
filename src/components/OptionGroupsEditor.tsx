@@ -24,7 +24,7 @@ export function OptionGroupsEditor({ value, onChange }: { value: OptionGroup[]; 
             <div key={it.id} className="vrow" style={{ alignItems: "start" }}>
               <div>
                 <input placeholder="Nom (ex. Sauce d'arachide)" value={it.label} maxLength={80} onChange={(e) => setItem(gi, ii, { label: e.target.value })} />
-                <textarea rows={2} placeholder="Description (facultatif)" maxLength={600} value={it.description || ""} onChange={(e) => setItem(gi, ii, { description: e.target.value })} style={{ margin: ".4rem 0" }} />
+                <textarea rows={2} placeholder="Description (facultatif)" value={it.description || ""} onChange={(e) => setItem(gi, ii, { description: e.target.value })} style={{ margin: ".4rem 0" }} />
                 <div className="row2">
                   <div><label>Prix minimum (FCFA)</label><input type="number" min={0} step={50} value={it.priceMin ?? ""} onChange={(e) => setItem(gi, ii, { priceMin: num(e.target.value) })} /></div>
                   <div><label>Prix maximum (FCFA)</label><input type="number" min={0} step={50} value={it.priceMax ?? ""} onChange={(e) => setItem(gi, ii, { priceMax: num(e.target.value) })} /></div>

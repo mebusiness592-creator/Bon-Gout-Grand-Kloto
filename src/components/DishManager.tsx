@@ -64,10 +64,10 @@ function Section({ n, title, hint, count, open: o0, force = 0, children }: { n: 
 }
 
 /** Règles d'un groupe : plusieurs choix possibles ? choix obligatoire ? */
-function GroupRules({ idp, multi, req, onMulti, onReq, requiredLocked = false }: { idp: string; multi?: boolean; req: boolean; onMulti?: (v: boolean) => void; onReq: (v: boolean) => void; requiredLocked?: boolean }) {
+function GroupRules({ idp, multi, req, onMulti, onReq, requiredLocked = false, multiLabel = "Le client peut choisir plusieurs éléments", multiHint = "décoché : un seul choix" }: { idp: string; multi?: boolean; req: boolean; onMulti?: (v: boolean) => void; onReq: (v: boolean) => void; requiredLocked?: boolean; multiLabel?: string; multiHint?: string }) {
   return (
     <div style={{ display: "grid", gap: ".2rem", margin: ".7rem 0 .3rem", padding: ".6rem .8rem", border: "1px solid var(--line)", borderRadius: 12, background: "#fffdf9" }}>
-      {onMulti ? <div className="check"><input id={`${idp}-m`} type="checkbox" checked={Boolean(multi)} onChange={(e) => onMulti(e.target.checked)} /><label htmlFor={`${idp}-m`}><strong>Le client peut choisir plusieurs éléments</strong> <small className="muted">(décoché : un seul choix)</small></label></div>
+      {onMulti ? <div className="check"><input id={`${idp}-m`} type="checkbox" checked={Boolean(multi)} onChange={(e) => onMulti(e.target.checked)} /><label htmlFor={`${idp}-m`}><strong>{multiLabel}</strong> <small className="muted">({multiHint})</small></label></div>
         : <small className="muted">Le client ne peut choisir qu&apos;une seule variante.</small>}
       {requiredLocked ? <small className="muted">Au moins une variante est toujours obligatoire pour commander ce plat.</small> : <div className="check"><input id={`${idp}-r`} type="checkbox" checked={req} onChange={(e) => onReq(e.target.checked)} /><label htmlFor={`${idp}-r`}><strong>Sélection obligatoire</strong> <small className="muted">(le client doit choisir avant d&apos;ajouter au panier)</small></label></div>}
     </div>
@@ -87,7 +87,7 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
               <input placeholder={mode === "variant" ? "Nom de la variante (ex. Fufu igname)" : mode === "sauce" ? "Nom de la sauce (ex. Arachide)" : "Nom (ex. Poulet, Poisson braisé, Alloco)"} value={it.label} maxLength={80} onChange={(e) => set(i, { label: e.target.value })} />
               <button type="button" className="btn btn-sm btn-danger" aria-label="Supprimer" onClick={() => onChange(items.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
             </div>
-            <textarea rows={2} placeholder="Description (facultatif)" maxLength={600} value={it.description || ""} onChange={(e) => set(i, { description: e.target.value })} style={{ margin: ".5rem 0" }} />
+            <textarea rows={2} placeholder="Description (facultatif)" value={it.description || ""} onChange={(e) => set(i, { description: e.target.value })} style={{ margin: ".5rem 0" }} />
             {mode === "extra" && mandatoryEnabled && (
               <div className="free" style={{ background: "#fff7ed", borderColor: "#fed7aa" }}>
                 <input id={`mandatory${it.id}`} type="checkbox" checked={it.requiredForOrder === true} onChange={(e) => set(i, { requiredForOrder: e.target.checked })} />
@@ -114,7 +114,7 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
               {Boolean(it.portionFormatsEnabled || it.portionFormats?.length) && <div style={{ display: "grid", gap: ".4rem", marginTop: ".5rem" }}>{(it.portionFormats || []).map((fmt, fi) => <div className="dgrid two" key={fmt.id}>
                 <input aria-label="Nom du format" placeholder="Nom du format" value={fmt.name} onChange={(e) => set(i, { portionFormats: it.portionFormats!.map((x, k) => k === fi ? { ...x, name: e.target.value } : x) })} />
                 <div style={{ display: "flex", gap: ".35rem" }}><input aria-label="Prix du format" type="text" inputMode="numeric" pattern="[0-9]*" className="portion-price-input" value={fmt.price ?? ""} onChange={(e) => set(i, { portionFormats: it.portionFormats!.map((x, k) => k === fi ? { ...x, price: (e.target.value === "" ? null : Number(e.target.value)) as unknown as number } : x) })} /><button type="button" className="btn btn-sm btn-danger" onClick={() => set(i, { portionFormats: it.portionFormats!.filter((_, k) => k !== fi) })}>×</button></div>
-              </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set(i, { portionFormats: [...(it.portionFormats || []), { id: newId(), name: "", price: null as unknown as number }] })}>Ajouter un format</button></div>}
+              </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set(i, { portionFormats: [...(it.portionFormats || []), { id: newId(), name: "", price: null }] })}>Ajouter un format</button></div>}
             </div>}
           </div>);
       })}
@@ -270,7 +270,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
 
               <Section n={1} force={errSec === 1 ? errTick : 0} title="Informations et prix" hint="Nom, description, spécialité, prix" open>
                 <label htmlFor="d-name">Nom du plat *</label><input id="d-name" value={f.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Ex. : nom du plat" required />
-                <label htmlFor="d-desc">Description</label><textarea id="d-desc" rows={3} value={f.description} maxLength={2000} onChange={(e) => set({ description: e.target.value })} />
+                <label htmlFor="d-desc">Description</label><textarea id="d-desc" rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />
                 <label>Spécialités (vous pouvez en choisir plusieurs)</label>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: ".45rem", padding: ".7rem", border: "1px solid var(--line)", borderRadius: 12, background: "#fffdf9" }}>
                   {categories.map((c) => <label key={c._id} className="check" style={{ margin: 0 }}><input type="checkbox" checked={f.categoryIds.includes(c._id)} onChange={(e) => set({ categoryIds: e.target.checked ? [...f.categoryIds, c._id] : f.categoryIds.filter((id) => id !== c._id) })} /><span>{c.name}</span></label>)}
@@ -298,8 +298,8 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
               </Section>
 
               <Section n={3} force={errSec === 3 ? errTick : 0} title="Formats, portions et variantes" hint={f.name.trim() ? `Formats ou variantes possibles de ${f.name.trim()}` : "Ajoutez les formats, portions ou variantes de ce plat"} count={f.variants.length} open={f.variants.length > 0}>
-                <p className="muted" style={{ margin: ".6rem 0 0" }}>Ajoutez ici les formats proposés pour ce plat (ex. demi-portion, portion normale, grande portion). Indiquez un prix fixe dans « Prix minimum » et laissez « Prix maximum » vide : le client choisira simplement un format et son tarif. Si vous souhaitez proposer plusieurs choix cumulables, activez cette option ci-dessous.</p>
-                <GroupRules idp="gv" multi={f.vMulti} req={f.vReq} onMulti={(v) => set({ vMulti: v })} onReq={(v) => set({ vReq: v })} />
+                <p className="muted" style={{ margin: ".6rem 0 0" }}>Ajoutez ici les formats proposés pour ce plat (ex. demi-portion, portion normale, grande portion). Indiquez un prix fixe dans « Prix minimum » et laissez « Prix maximum » vide : le client choisira simplement un format et son tarif. Par défaut, le client peut sélectionner plusieurs variantes différentes dans une même commande. Décochez cette option uniquement si vous voulez limiter la commande à une seule variante.</p>
+                <GroupRules idp="gv" multi={f.vMulti} req={f.vReq} onMulti={(v) => set({ vMulti: v })} onReq={(v) => set({ vReq: v })} multiLabel="Le client peut choisir plusieurs variantes" multiHint="plusieurs variantes différentes dans une même commande" />
                 <ItemsEditor mode="variant" items={f.variants} onChange={(v) => set({ variants: v, ...(v.length ? { priceMin: "", priceMax: "", promoPrice: "" } : {}) })} addLabel="Ajouter une variante" />
               </Section>
 
@@ -308,7 +308,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 {f.portionFormatsEnabled && <div style={{ display: "grid", gap: ".4rem", marginTop: ".55rem" }}>{f.portionFormats.map((fmt, i) => <div className="dgrid two" key={fmt.id}>
                   <input placeholder="Nom du format" value={fmt.name} onChange={(e) => set({ portionFormats: f.portionFormats.map((x, k) => k === i ? { ...x, name: e.target.value } : x) })} />
                   <div style={{ display: "flex", gap: ".35rem" }}><input type="text" inputMode="numeric" pattern="[0-9]*" className="portion-price-input" aria-label="Prix du format" value={fmt.price ?? ""} onChange={(e) => set({ portionFormats: f.portionFormats.map((x, k) => k === i ? { ...x, price: (e.target.value === "" ? null : Number(e.target.value)) as unknown as number } : x) })} /><button type="button" className="btn btn-sm btn-danger" onClick={() => set({ portionFormats: f.portionFormats.filter((_, k) => k !== i) })}>×</button></div>
-                </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set({ portionFormats: [...f.portionFormats, { id: newId(), name: "", price: null as unknown as number }] })}>Ajouter un format</button></div>}
+                </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set({ portionFormats: [...f.portionFormats, { id: newId(), name: "", price: null }] })}>Ajouter un format</button></div>}
               </div>}
               <Section n={4} force={errSec === 4 ? errTick : 0} title="Sauces" hint="Autant de sauces que vous voulez — le client peut en choisir plusieurs" count={f.sauces.length} open={f.sauces.length > 0}>
                 <GroupRules idp="gs" multi={f.sMulti} req={f.sReq} onMulti={(v) => set({ sMulti: v })} onReq={(v) => set({ sReq: v })} />
@@ -332,7 +332,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                   {f.composedDishes.map((d, i) => (
                     <div className="ditem" key={d.id}>
                       <div className="ditem-top"><input placeholder={f.name.trim() ? `Nom de la recette à base de ${f.name.trim()}` : "Nom de la recette composée"} value={d.name} maxLength={100} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, name: e.target.value } : x) })} /><button type="button" className="btn btn-sm btn-danger" aria-label="Supprimer cette composition" onClick={() => set({ composedDishes: f.composedDishes.filter((_, k) => k !== i) })}><Trash2 size={14} /></button></div>
-                      <label>Description (facultatif)</label><textarea rows={2} maxLength={600} value={d.description || ""} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, description: e.target.value } : x) })} />
+                      <label>Description (facultatif)</label><textarea rows={2} value={d.description || ""} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, description: e.target.value } : x) })} />
                       <label>Éléments qui composent ce plat (un élément par ligne)</label><textarea rows={3} placeholder={`${(d.name || f.name || "Ce plat").trim()}\nSauce au choix\nAccompagnement au choix` } value={d.components.join("\n")} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, components: e.target.value.split("\n").map((v) => v.trim()).filter(Boolean) } : x) })} />
                       <div className="dgrid two"><div><label>Prix complet (FCFA) *</label><input type="number" min={0} step={50} value={d.price} onChange={(e) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, price: num(e.target.value) ?? 0 } : x) })} /></div><div><label>Photo du plat (facultatif)</label><ImageUploader max={1} value={d.image ? [d.image] : []} onChange={(u) => set({ composedDishes: f.composedDishes.map((x, k) => k === i ? { ...x, image: u[0] || "" } : x) })} /></div></div>
                     </div>

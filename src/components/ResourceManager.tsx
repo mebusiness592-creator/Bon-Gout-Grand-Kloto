@@ -133,7 +133,7 @@ export function ResourceManager({ resource, title, noun, items, fields, cols, ma
                         {((form[f.name] as Variant[]) || []).map((v, idx) => (
                           <div className="vrow" key={v.id}>
                             <div><input placeholder="Nom (ex. Sauce d'arachide)" value={v.label} maxLength={60} onChange={(e) => set(f.name, (form[f.name] as Variant[]).map((x, k) => k === idx ? { ...x, label: e.target.value } : x))} />
-                              <textarea rows={2} placeholder="Description de cette association (ingrédients, taille…)" maxLength={600} value={v.description || ""} onChange={(e) => set(f.name, (form[f.name] as Variant[]).map((x, k) => k === idx ? { ...x, description: e.target.value } : x))} style={{ margin: ".4rem 0" }} />
+                              <textarea rows={2} placeholder="Description de cette association (ingrédients, taille…)" value={v.description || ""} onChange={(e) => set(f.name, (form[f.name] as Variant[]).map((x, k) => k === idx ? { ...x, description: e.target.value } : x))} style={{ margin: ".4rem 0" }} />
                               <ImageUploader max={1} value={v.image ? [v.image] : []} onChange={(u) => set(f.name, (form[f.name] as Variant[]).map((x, k) => k === idx ? { ...x, image: u[0] || "" } : x))} /></div>
                             <span /><button type="button" className="btn btn-sm btn-danger" onClick={() => set(f.name, (form[f.name] as Variant[]).filter((_, k) => k !== idx))}><Trash2 size={14} /></button>
                           </div>))}

@@ -7,7 +7,7 @@ import { PLACEMENTS } from "./labels";
 const url = z.string().url().max(600).refine((u) => u.startsWith("https://"), "URL https requise.");
 const productBase = z.object({
   name: z.string().trim().min(2).max(120),
-  description: z.string().trim().max(2000).optional(),
+  description: z.string().trim().optional(),
   priceText: z.string().trim().min(1).max(40),
   portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(60), price: z.number().int().min(0).max(100_000_000) })).max(30).optional(),
   promoPrice: z.number().int().min(0).nullable().optional(),
@@ -21,14 +21,14 @@ const productBase = z.object({
   format: z.string().trim().max(80).optional(),
   allowMultipleVariants: z.boolean().optional(),
   requireMandatoryExtra: z.boolean().optional(),
-  composedDishes: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(2).max(100), description: z.string().trim().max(600).optional(), image: z.union([z.literal(""), url]).optional(), price: z.number().int().min(1).max(100_000_000), components: z.array(z.string().trim().min(1).max(100)).max(20) })).max(20).optional(),
+  composedDishes: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(2).max(100), description: z.string().trim().optional(), image: z.union([z.literal(""), url]).optional(), price: z.number().int().min(1).max(100_000_000), components: z.array(z.string().trim().min(1).max(100)).max(20) })).max(20).optional(),
   stock: z.number().int().min(0).nullable().optional(),
-  variants: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1).max(60), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional() })).max(12).optional(),
+  variants: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1).max(60), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().optional() })).max(12).optional(),
   videos: z.array(url).max(4).optional(),
   optionGroups: z.array(z.object({
     id: z.string().min(1).max(40), label: z.string().trim().min(1).max(60), role: z.enum(["variant", "sauce", "extra"]).optional(), required: z.boolean().optional(), multiple: z.boolean().optional(),
     items: z.array(z.object({
-      id: z.string().min(1).max(40), label: z.string().trim().min(1).max(80), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().max(600).optional(),
+      id: z.string().min(1).max(40), label: z.string().trim().min(1).max(80), image: z.union([z.literal(""), url]).optional(), description: z.string().trim().optional(),
       priceMin: z.number().int().min(0).max(100_000_000).nullable().optional(), priceMax: z.number().int().min(0).max(100_000_000).nullable().optional(),
       free: z.boolean().optional(), requiredForOrder: z.boolean().optional(), portionFormats: z.array(z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(60), price: z.number().int().min(0).max(100_000_000) })).max(30).optional(),
     })).min(1).max(40),
