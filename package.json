@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "check:env": "node scripts/check-env.mjs"
+    "check:env": "node scripts/check-env.mjs",
+    "test:ai": "npx tsx scripts/test-dish-extract.ts && npx tsx scripts/test-product-diff.ts"
   },
   "dependencies": {
     "cloudinary": "^2.5.1",

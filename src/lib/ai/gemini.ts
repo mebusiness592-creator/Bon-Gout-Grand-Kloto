@@ -142,17 +142,21 @@ function retryDelayMs(errorText: string) {
 
 type GeminiImageInput = { mimeType: string; data: string };
 
-async function requestModel(model: string, system: string, prompt: string, jsonMode: boolean, images: GeminiImageInput[] = []) {
+async function requestModel(model: string, system: string, prompt: string, jsonMode: boolean, images: GeminiImageInput[] = [], responseSchema?: object) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new AiConfigError("Clé GEMINI_API_KEY absente.");
-  const response = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(20_000),
+  const call = (schema?: object) => fetch(`${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(schema ? 40_000 : 25_000),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: prompt }, ...images.map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))] }],
-      generationConfig: { temperature: 0.15, ...(jsonMode ? { responseMimeType: "application/json" } : {}) },
+      // Sortie structurée : le modèle est contraint de respecter les noms de champs (plus de « label » absent ou renommé).
+      generationConfig: { temperature: 0.1, ...(jsonMode ? { responseMimeType: "application/json" } : {}), ...(jsonMode && schema ? { responseSchema: schema } : {}) },
     }),
   });
+  let response = await call(responseSchema);
+  // Certains modèles refusent un schéma : on retente une fois sans schéma (le JSON reste validé côté serveur).
+  if (response.status === 400 && responseSchema) response = await call(undefined);
   const raw = await response.text();
   if (!response.ok) {
     const message = raw.slice(0, 2500);
@@ -186,7 +190,7 @@ function parseJsonCandidate(text: string): unknown | null {
   return null;
 }
 
-async function generate(input: { system: string; prompt: string; preferredModel?: string; images?: GeminiImageInput[] }, jsonMode: boolean, validateJson?: (value: unknown) => boolean) {
+async function generate(input: { system: string; prompt: string; preferredModel?: string; images?: GeminiImageInput[]; responseSchema?: object }, jsonMode: boolean, validateJson?: (value: unknown) => boolean) {
   let candidates: string[];
   try { candidates = await discoverModels(); }
   catch (e) { if (e instanceof AiConfigError || e instanceof AiUnavailableError) throw e; throw new AiUnavailableError(); }
@@ -195,8 +199,16 @@ async function generate(input: { system: string; prompt: string; preferredModel?
   candidates = [...new Set([...preferred, ...candidates])];
   const health = await loadHealth();
   const queue = candidates.filter((name) => (health[name]?.unavailableUntil || 0) <= now() && (health[name]?.pausedUntil || 0) <= now());
-  if (!queue.length) throw new AiUnavailableError();
+  if (!queue.length) {
+    const waits = candidates.map((n) => ({ n, s: health[n] || {} })).filter(({ s }) => (s.unavailableUntil || 0) > now() || (s.pausedUntil || 0) > now());
+    const quota = waits.length > 0 && waits.every(({ s }) => /quota/i.test(s.reason || ""));
+    const until = Math.min(...waits.map(({ s }) => Math.max(s.unavailableUntil || 0, s.pausedUntil || 0)));
+    const when = Number.isFinite(until) ? ` Réessayez vers ${new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lome" }).format(new Date(until))}.` : "";
+    if (quota) throw new AiQuotaError(`Le quota de tous les modèles Gemini disponibles est atteint.${when} Aucun autre fournisseur d'IA n'est configuré sur ce site.`);
+    throw new AiUnavailableError(`Aucun modèle Gemini n'est disponible pour le moment.${when}`);
+  }
   let lastError: unknown;
+  let sawQuota = false;
   let attempts = 0;
   for (const model of queue) {
     if (attempts >= 6) break;
@@ -208,7 +220,7 @@ async function generate(input: { system: string; prompt: string; preferredModel?
         const retryPrompt = modelTry === 0 || !jsonMode
           ? input.prompt
           : `${input.prompt}\n\nIMPORTANT : ta réponse précédente n'était pas un JSON valide conforme au schéma demandé. Réponds uniquement avec un objet JSON valide, sans Markdown, sans commentaire ni texte avant ou après.`;
-        const text = await requestModel(model, input.system, retryPrompt, jsonMode, input.images || []);
+        const text = await requestModel(model, input.system, retryPrompt, jsonMode, input.images || [], input.responseSchema);
         if (jsonMode) {
           const value = parseJsonCandidate(text);
           if (value === null || (validateJson && !validateJson(value))) {
@@ -227,9 +239,11 @@ async function generate(input: { system: string; prompt: string; preferredModel?
         lastError = e;
         const status = (e as Error & { status?: number }).status;
         console.warn(`[Assistant IA] model=${model} duration_ms=${now() - started} status=${status || "timeout"} result=failure`);
-        if (status === 401 || status === 403 || status === 400) throw new AiConfigError();
-        if (status === 404) health[model] = { unavailableUntil: now() + 24 * 60 * 60 * 1000, reason: "Modèle introuvable ou retiré" };
-        else if (status === 429) health[model] = { pausedUntil: now() + retryDelayMs(String((e as Error).message)), reason: "Quota ou débit dépassé" };
+        // 401/403, ou 400 « clé invalide » : problème de configuration. Un autre 400 ne concerne que ce modèle : on passe au suivant.
+        if (status === 401 || status === 403 || (status === 400 && /api key|api_key|permission/i.test(String((e as Error).message)))) throw new AiConfigError();
+        if (status === 400) { /* requête refusée : ne met pas le modèle en pause */ }
+        else if (status === 404) health[model] = { unavailableUntil: now() + 24 * 60 * 60 * 1000, reason: "Modèle introuvable ou retiré" };
+        else if (status === 429) { sawQuota = true; health[model] = { pausedUntil: now() + retryDelayMs(String((e as Error).message)), reason: "Quota ou débit dépassé" }; }
         else if (status === 500 || status === 503 || !status) health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire ou délai dépassé" };
         else health[model] = { pausedUntil: now() + 30_000, reason: "Erreur temporaire" };
         await saveHealth();
@@ -240,10 +254,11 @@ async function generate(input: { system: string; prompt: string; preferredModel?
     // Une sortie JSON invalide n'est pas une panne du modèle : on essaie le suivant.
   }
   if (lastError instanceof AiConfigError) throw lastError;
+  if (sawQuota) throw new AiQuotaError("Quota Gemini atteint sur les modèles essayés. Réessayez plus tard : aucun autre fournisseur d'IA n'est configuré sur ce site.");
   throw new AiUnavailableError("L'assistant rencontre momentanément une difficulté. Réessayez dans un instant.");
 }
 
-export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T, z.ZodTypeDef, any>; preferredModel?: string }): Promise<T> {
+export async function generateJson<T>(input: { system: string; prompt: string; schema: z.ZodType<T, z.ZodTypeDef, any>; preferredModel?: string; responseSchema?: object }): Promise<T> {
   const raw = await generate(input, true, (value) => input.schema.safeParse(value).success);
   let parsed: unknown;
   parsed = parseJsonCandidate(raw);
@@ -257,92 +272,54 @@ export async function generateJson<T>(input: { system: string; prompt: string; s
 type SearchCitation = { title: string; url: string };
 type SearchImageCandidate = { title: string; url: string };
 
-/** Recherche web + images via l'outil Google Search de l'API Interactions Gemini.
- * Le HTML de suggestions d'images est renvoyé à l'interface et affiché dans un iframe isolé. */
-export async function generateSearchResponse(input: { prompt: string; images?: GeminiImageInput[] }) {
+/** Recherche web par ancrage Google Search (outil `google_search` de generateContent).
+ *  `searchPerformed` n'est vrai que si Gemini a réellement renvoyé des requêtes ou des sources : sinon la réponse
+ *  vient des seules connaissances du modèle et l'interface doit le dire. */
+export async function generateSearchResponse(input: { prompt: string; images?: GeminiImageInput[]; preferredModel?: string }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new AiConfigError("Clé GEMINI_API_KEY absente.");
-  const model = "gemini-3.1-flash-image";
-  const requestInput = [
-    { type: "text", text: input.prompt },
-    ...(input.images || []).map((image) => ({ type: "image", mime_type: image.mimeType, data: image.data })),
-  ];
-  let raw = "";
-  let successful = false;
-  let lastStatus = 0;
-  let lastDetail = "";
-  let searchModels = [model];
-  try {
-    const discovered = await discoverModels().catch(() => []);
-    searchModels = [...new Set([model, ...discovered.filter((name) => !/(lite|preview|exp)/i.test(name))])];
-  } catch { /* Le modèle de recherche principal reste essayé. */ }
-  for (const candidate of searchModels.slice(0, 5)) {
+  let models: string[] = [];
+  try { models = await discoverModels(); } catch (e) { if (e instanceof AiConfigError) throw e; }
+  const env = process.env.GEMINI_MODELS?.split(",").map((v) => v.trim().replace(/^models\//, "")).filter(Boolean) || [];
+  const health = await loadHealth();
+  const queue = [...new Set([input.preferredModel?.replace(/^models\//, ""), ...env, ...models])].filter((m): m is string => Boolean(m))
+    .filter((m) => (health[m]?.unavailableUntil || 0) <= now() && (health[m]?.pausedUntil || 0) <= now() && !/lite/i.test(m));
+  let lastStatus = 0; let lastDetail = ""; let data: GroundedResponse | null = null; let usedModel = "";
+  for (const model of queue.slice(0, 4)) {
     let response: Response;
     try {
-      response = await fetch(`${API}/interactions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        cache: "no-store",
-        signal: AbortSignal.timeout(45_000),
+      response = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(45_000),
         body: JSON.stringify({
-          model: candidate,
-          input: requestInput,
-          tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }],
-          response_format: [{ type: "text" }],
+          contents: [{ role: "user", parts: [{ text: input.prompt }, ...(input.images || []).map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))] }],
+          tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 },
         }),
       });
-    } catch {
-      lastDetail = "La recherche Gemini n'a pas pu être contactée.";
-      continue;
-    }
-    raw = await response.text();
-    if (response.ok) { successful = true; break; }
-    lastStatus = response.status;
-    lastDetail = raw.slice(0, 1600);
+    } catch { lastDetail = "La recherche Gemini n'a pas pu être contactée."; continue; }
+    const raw = await response.text();
+    if (response.ok) { data = JSON.parse(raw) as GroundedResponse; usedModel = model; break; }
+    lastStatus = response.status; lastDetail = raw.slice(0, 600);
     try { lastDetail = String((JSON.parse(raw) as { error?: { message?: string } }).error?.message || lastDetail); } catch { /* réponse non JSON */ }
-    if (response.status === 401 || response.status === 403) throw new AiConfigError("La clé Gemini ne permet pas d'utiliser la recherche web et images. Vérifiez les accès et le niveau de facturation de votre projet Google AI.");
-    // Un quota ou une indisponibilité sur un modèle ne bloque pas les modèles de secours.
-    if (![400, 404, 429, 500, 502, 503, 504].includes(response.status)) break;
+    if (response.status === 401 || response.status === 403) throw new AiConfigError("La clé Gemini ne permet pas la recherche web. Vérifiez les accès de votre projet Google AI.");
+    if (response.status === 429) { health[model] = { pausedUntil: now() + retryDelayMs(lastDetail), reason: "Quota ou débit dépassé" }; await saveHealth(); }
   }
-  if (!successful) {
-    if (lastStatus === 429) throw new AiQuotaError("Le quota de recherche est atteint sur les modèles configurés. Réessayez plus tard.");
-    throw new AiUnavailableError(`Recherche web et images indisponible : ${lastDetail.slice(0, 500) || "aucun modèle de recherche disponible."}`);
+  if (!data) {
+    if (lastStatus === 429) throw new AiQuotaError("Le quota de recherche web est atteint sur les modèles disponibles. Réessayez plus tard, ou désactivez la recherche web pour une réponse sans Internet.");
+    throw new AiUnavailableError(`Recherche web indisponible : ${lastDetail.slice(0, 300) || "aucun modèle n'a répondu."}`);
   }
-  const data = JSON.parse(raw) as {
-    steps?: { type?: string; result?: { search_suggestions?: string }[]; content?: { type?: string; text?: string; annotations?: { type?: string; title?: string; url?: string }[] }[] }[];
-    output_text?: string;
-  };
-  const texts: string[] = [];
-  const citations: SearchCitation[] = [];
-  const widgets: string[] = [];
-  for (const step of data.steps || []) {
-    if (step.type === "google_search_result") {
-      for (const item of step.result || []) if (typeof item.search_suggestions === "string" && item.search_suggestions.length < 250_000) widgets.push(item.search_suggestions);
-    }
-    if (step.type === "model_output") {
-      for (const block of step.content || []) {
-        if (block.type === "text" && block.text) texts.push(block.text);
-        for (const annotation of block.annotations || []) {
-          if (annotation.type === "url_citation" && annotation.url && /^https?:\/\//i.test(annotation.url)) citations.push({ title: (annotation.title || new URL(annotation.url).hostname).slice(0, 160), url: annotation.url });
-        }
-      }
-    }
-  }
-  const reply = texts.join("\n\n").trim() || (typeof data.output_text === "string" ? data.output_text.trim() : "");
+  const cand = data.candidates?.[0];
+  const reply = (cand?.content?.parts || []).map((p) => p.text || "").join("").trim();
   if (!reply) throw new AiUnavailableError("Gemini n'a pas renvoyé de résultat de recherche exploitable.");
-  const uniqueCitations = [...new Map(citations.map((item) => [item.url, item])).values()].slice(0, 8);
-  const imageCandidates: SearchImageCandidate[] = [];
-  for (const widget of widgets) {
-    const tags = widget.match(/<img\b[^>]*>/gi) || [];
-    for (const tag of tags) {
-      const src = tag.match(/(?:src|data-src)=["'](https?:\/\/[^"'\s]+)["']/i)?.[1];
-      if (!src || !/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(src) && !/(?:googleusercontent|gstatic|images\.unsplash|images\.pexels|wikimedia)/i.test(src)) continue;
-      const alt = tag.match(/alt=["']([^"']*)["']/i)?.[1] || "Image de plat trouvée en ligne";
-      if (!imageCandidates.some((item) => item.url === src)) imageCandidates.push({ title: alt.slice(0, 120), url: src });
-      if (imageCandidates.length >= 12) break;
-    }
-    if (imageCandidates.length >= 12) break;
+  const meta = cand?.groundingMetadata;
+  const citations: SearchCitation[] = [];
+  for (const chunk of meta?.groundingChunks || []) {
+    const url = chunk.web?.uri;
+    if (url && /^https?:\/\//i.test(url)) citations.push({ title: (chunk.web?.title || new URL(url).hostname).slice(0, 160), url });
   }
-  await (await getDb()).collection("ai_state").updateOne({ _id: "models" as never }, { $set: { lastUsedModel: model, lastUsedAt: new Date() } }, { upsert: true });
-  return { reply, imageSearchWidget: widgets[0] || "", imageCandidates, citations: uniqueCitations, model };
+  const sources = [...new Map(citations.map((c) => [c.url, c])).values()].slice(0, 8);
+  const queries = (meta?.webSearchQueries || []).filter((q): q is string => typeof q === "string").slice(0, 6);
+  const searchPerformed = queries.length > 0 || sources.length > 0;
+  await (await getDb()).collection("ai_state").updateOne({ _id: "models" as never }, { $set: { lastUsedModel: usedModel, lastUsedAt: new Date() } }, { upsert: true });
+  return { reply, imageSearchWidget: "", imageCandidates: [] as SearchImageCandidate[], citations: sources, model: usedModel, searchPerformed, searchQueries: queries };
 }
+type GroundedResponse = { candidates?: { content?: { parts?: { text?: string }[] }; groundingMetadata?: { webSearchQueries?: unknown[]; groundingChunks?: { web?: { uri?: string; title?: string } }[] } }[] };

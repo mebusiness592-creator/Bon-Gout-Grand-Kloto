@@ -3,18 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageUploader } from "./ImageUploader";
 import { ImagePlus, Mic, Search, Sparkles, Utensils, X, Copy, Pencil, RotateCcw, Volume2, Play, Square } from "lucide-react";
+import { useDictation, useSpeechPlayback } from "@/lib/voice";
+import { ImageFinder } from "./ImageFinder";
 
 type Draft = { form: Record<string, unknown>; missing: string[]; name: string; categories?: string[] };
 type Analysis = { dishes: Draft[]; questions: string[]; missingFields: string[] };
-type RetouchPreview = { productId: string; name: string; changedFields: string[]; before: Record<string, unknown>; after: Record<string, unknown>; patch: Record<string, unknown> };
+type FieldChange = { field: string; label: string; status: "added" | "modified" | "removed"; before: unknown; after: unknown; details: string[] };
+type RetouchPreview = { productId: string; name: string; changes: FieldChange[]; kept: string[]; changedFields: string[]; patch: Record<string, unknown> };
 type ChatImage = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; dataUrl: string; name: string };
 type Citation = { title: string; url: string };
 type ImageCandidate = { title: string; url: string };
-type ChatMessage = { role: "user" | "assistant"; content: string; images?: ChatImage[]; imageSearchWidget?: string; citations?: Citation[]; imageCandidates?: ImageCandidate[] };
+type ChatMessage = { role: "user" | "assistant"; content: string; searchPerformed?: boolean; searchQueries?: string[]; images?: ChatImage[]; imageSearchWidget?: string; citations?: Citation[]; imageCandidates?: ImageCandidate[] };
 type Status = { keyConfigured: boolean; detectionError: string; models: { name: string; status: string; until: string | null; reason: string }[]; lastUsedModel: string; callsToday: number; adminCallsToday: number; clientCallsToday: number };
-type SpeechResult = { transcript: string; isFinal?: boolean };
-type SpeechEvent = { results: ArrayLike<ArrayLike<SpeechResult>> };
-type SpeechRecognitionLike = { lang: string; interimResults: boolean; continuous?: boolean; onresult: ((event: SpeechEvent) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
 export function AssistantDishCreator({ initialStatus }: { initialStatus: Status }) {
   const router = useRouter();
@@ -44,15 +44,10 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
   const [editDiagnosis, setEditDiagnosis] = useState("");
   const [pendingExistingImageUrl, setPendingExistingImageUrl] = useState("");
   const [pendingExistingProductId, setPendingExistingProductId] = useState("");
-  const [listening, setListening] = useState(false);
+  const [finderFor, setFinderFor] = useState<{ query: string; productId: string; index: number } | null>(null);
+  const [editFields, setEditFields] = useState<string[]>([]);
+  const chatInputRef = useRef("");
   const chatScrollRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const keepRecognitionOpen = useRef(false);
-  const finalRecognitionCount = useRef(0);
-  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [speechPlaying, setSpeechPlaying] = useState(false);
-  const [speechPaused, setSpeechPaused] = useState(false);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const chatNoticeRef = useRef<HTMLDivElement>(null);
@@ -64,14 +59,16 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       if (r.ok && Array.isArray(d.products)) setExistingProducts(d.products);
     }).catch(() => undefined);
   }, []);
-  useEffect(() => () => { keepRecognitionOpen.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); recognitionRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => { chatInputRef.current = chatInput; }, [chatInput]);
+  const { listening, toggle: toggleVoice } = useDictation({ getText: () => chatInputRef.current, setText: setChatInput, onError: setChatError });
+  const playback = useSpeechPlayback(setChatError);
   useEffect(() => { if (error || message) noticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error, message]);
   useEffect(() => { if (chatError) chatNoticeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [chatError]);
 
   async function analyze() {
     setBusy(true); setError(""); setMessage("");
     try {
-      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyze", text: source, answers }) });
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyze", text: source, answers, previous: result ? JSON.stringify(result.dishes.map((x) => ({ name: x.name, variantes: (x.form.variants as { label?: string }[] | undefined)?.map((v) => v.label), sauces: (x.form.sauces as { label?: string; free?: boolean }[] | undefined)?.map((v) => `${v.label}${v.free ? " (gratuite)" : ""}`), viandes_poissons: (x.form.extras as { label?: string }[] | undefined)?.map((v) => v.label), boissons: (x.form.drinks as { label?: string }[] | undefined)?.map((v) => v.label) }))) : undefined }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(d.error || "Analyse impossible."); return; }
       if (pendingDraftImage && Array.isArray(d.dishes) && d.dishes[imageTargetIndex]) {
@@ -101,7 +98,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "previewUpdate", productId: editProductId, instruction: editInstruction }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Analyse de retouche impossible.");
-      setEditPreview(d as RetouchPreview);
+      setEditPreview(d as RetouchPreview); setEditFields((d as RetouchPreview).changes.map((c) => c.field));
       setMessage("Aperçu prêt. Aucune modification n'a encore été enregistrée.");
     } catch (error) { setError(error instanceof Error ? error.message : "Retouche impossible."); }
     finally { setEditBusy(false); }
@@ -111,7 +108,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     if (!editPreview || editBusy) return;
     setEditBusy(true); setError(""); setMessage("");
     try {
-      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "commitUpdate", productId: editPreview.productId, patch: editPreview.patch }) });
+      const r = await fetch("/api/admin/ai/dishes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "commitUpdate", productId: editPreview.productId, patch: editPreview.patch, fields: editFields }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Enregistrement des retouches impossible.");
       setMessage(`Le plat « ${d.name || "sélectionné"} » a été modifié. Champs enregistrés : ${(d.changedFields || []).join(", ")}.`);
@@ -150,130 +147,30 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  function toggleVoice() {
-    if (listening) {
-      keepRecognitionOpen.current = false;
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const w = window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
-    const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Speech) { setChatError("La saisie vocale n'est pas prise en charge par ce navigateur. Vous pouvez utiliser le clavier ou un navigateur compatible."); return; }
-
-    const recognition = new Speech();
-    const baseText = chatInput.trim();
-    let lastTranscript = "";
-    let restartTimer: number | null = null;
-    recognition.lang = "fr-FR";
-    recognition.interimResults = true;
-    recognition.continuous = true;
-    keepRecognitionOpen.current = true;
-    finalRecognitionCount.current = 0;
-
-    const stopAfterSilence = () => {
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(() => {
-        keepRecognitionOpen.current = false;
-        if (restartTimer) clearTimeout(restartTimer);
-        recognition.stop();
-        setListening(false);
-      }, 3000);
-    };
-
-    recognition.onresult = (event) => {
-      const results = Array.from(event.results);
-      lastTranscript = results.map((item) => item[0]?.transcript || "").join(" ").trim();
-      const finalCount = results.filter((item) => item[0]?.isFinal).length;
-      finalRecognitionCount.current = finalCount;
-      if (lastTranscript) setChatInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
-      stopAfterSilence();
-    };
-    recognition.onerror = () => {
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      keepRecognitionOpen.current = false;
-      setChatError("La reconnaissance vocale n'a pas abouti. Vérifiez l'autorisation du microphone et réessayez.");
-      setListening(false);
-    };
-    recognition.onend = () => {
-      if (keepRecognitionOpen.current) {
-        if (lastTranscript) {
-          const committed = `${baseText}${baseText ? " " : ""}${lastTranscript}`;
-          setChatInput(committed);
-        }
-        restartTimer = window.setTimeout(() => {
-          if (keepRecognitionOpen.current && recognitionRef.current === recognition) {
-            try { recognition.start(); } catch {
-              keepRecognitionOpen.current = false;
-              if (silenceTimer.current) clearTimeout(silenceTimer.current);
-              setListening(false);
-              setChatError("La dictée s'est interrompue. Le texte déjà reconnu a été conservé.");
-            }
-          }
-        }, 250);
-      } else {
-        if (silenceTimer.current) clearTimeout(silenceTimer.current);
-        setListening(false);
-        recognitionRef.current = null;
-        if (lastTranscript) setChatInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
-      }
-    };
-    recognitionRef.current = recognition;
-    setChatError("");
-    setListening(true);
-    stopAfterSilence();
-    try { recognition.start(); }
-    catch {
-      keepRecognitionOpen.current = false;
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      setListening(false);
-      recognitionRef.current = null;
-      setChatError("Impossible de démarrer le microphone. Vérifiez son autorisation dans le navigateur.");
-    }
-  }
-
   function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setChatError("Copie impossible dans ce navigateur.")); }
-  function speakText(value: string) {
-    if (!("speechSynthesis" in window)) { setChatError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
-    if (utteranceRef.current?.text === value && window.speechSynthesis.paused) {
-      window.speechSynthesis.resume(); setSpeechPaused(false); setSpeechPlaying(true); return;
-    }
-    if (utteranceRef.current?.text === value && window.speechSynthesis.speaking) {
-      window.speechSynthesis.pause(); setSpeechPaused(true); return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR";
-    utterance.onstart = () => { setSpeechPlaying(true); setSpeechPaused(false); };
-    utterance.onend = utterance.onerror = () => { setSpeechPlaying(false); setSpeechPaused(false); utteranceRef.current = null; };
-    utteranceRef.current = utterance; window.speechSynthesis.speak(utterance);
-  }
-  function stopSpeech() {
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    utteranceRef.current = null; setSpeechPlaying(false); setSpeechPaused(false);
-  }
-
-  async function importCandidate(url: string) {
+  async function importCandidate(url: string, target?: { productId: string; index: number }) {
+    const targetProductId = target ? target.productId : imageTargetProductId;
+    const targetIndex = target ? target.index : imageTargetIndex;
     setImageImportBusy(true); setChatError("");
     try {
       const response = await fetch("/api/admin/ai/images", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || typeof data.url !== "string") throw new Error(data.error || "Importation impossible.");
       setImageUrlInput("");
-      if (imageTargetProductId) {
+      if (targetProductId) {
         setPendingDraftImage("");
         setPendingExistingImageUrl(data.url);
-        setPendingExistingProductId(imageTargetProductId);
+        setPendingExistingProductId(targetProductId);
         setMessage("Image importée dans Cloudinary. Vérifiez l'aperçu avant de remplacer l'image principale.");
         setImageTargetProductId("");
         setWorkspace("edit");
       } else {
         setPendingDraftImage(data.url);
-        setResult((current) => current ? { ...current, dishes: current.dishes.map((dish, index) => index === imageTargetIndex ? { ...dish, form: { ...dish.form, main: data.url } } : dish) } : current);
+        setResult((current) => current ? { ...current, dishes: current.dishes.map((dish, index) => index === targetIndex ? { ...dish, form: { ...dish.form, main: data.url } } : dish) } : current);
         setMessage("Image importée dans Cloudinary et associée au brouillon sélectionné.");
+        setWorkspace("create");
       }
       setChatError("");
-      setWorkspace("create");
     } catch (error) {
       setChatError(error instanceof Error ? error.message : "Importation impossible.");
     } finally { setImageImportBusy(false); }
@@ -314,7 +211,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
       const r = await fetch("/api/admin/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: payloadMessages, search: searchEnabled }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setChatError(d.error || "Gemini n'a pas pu répondre."); return; }
-      setChatMessages((current) => [...current, { role: "assistant", content: String(d.reply || "Je n'ai pas reçu de réponse exploitable."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}), ...(Array.isArray(d.imageCandidates) ? { imageCandidates: d.imageCandidates } : {}) }]);
+      setChatMessages((current) => [...current, { role: "assistant", content: String(d.reply || "Je n'ai pas reçu de réponse exploitable."), ...(d.imageSearchWidget ? { imageSearchWidget: String(d.imageSearchWidget) } : {}), ...(typeof d.searchPerformed === "boolean" ? { searchPerformed: d.searchPerformed, searchQueries: Array.isArray(d.searchQueries) ? d.searchQueries : [] } : {}), ...(Array.isArray(d.citations) ? { citations: d.citations } : {}), ...(Array.isArray(d.imageCandidates) ? { imageCandidates: d.imageCandidates } : {}) }]);
     } catch { setChatError("Connexion impossible avec le serveur. Vérifiez votre connexion et réessayez."); }
     finally { setChatBusy(false); }
   }
@@ -346,11 +243,13 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         {chatMessages.map((m, i) => <div key={i} style={{ justifySelf: m.role === "user" ? "end" : "stretch", width: "fit-content", maxWidth: "96%", background: m.role === "user" ? "var(--sand)" : "var(--surface, #fff)", border: "1px solid var(--line)", borderRadius: 13, padding: ".75rem .9rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           <strong style={{ display: "block", fontSize: ".76rem", marginBottom: ".3rem" }}>{m.role === "user" ? "Vous" : "Gemini"}</strong>
           {m.content}
+          {m.role === "assistant" && m.searchPerformed === false && <div style={{ marginTop: ".5rem", padding: ".45rem .6rem", background: "#fef3c7", color: "#92400e", borderRadius: 8, fontSize: ".8rem" }}>Aucune recherche Internet n'a réellement été effectuée pour cette réponse : elle vient des connaissances de Gemini et peut être incomplète ou dépassée.</div>}
+          {m.role === "assistant" && m.searchPerformed === true && m.searchQueries?.length ? <div style={{ marginTop: ".5rem", fontSize: ".78rem" }} className="muted">Recherche Internet effectuée : {m.searchQueries.join(" · ")}</div> : null}
           {m.images?.length ? <div style={{ display: "flex", gap: ".45rem", flexWrap: "wrap", marginTop: ".5rem" }}>{m.images.map((img, n) => <img key={`${img.name}-${n}`} src={img.dataUrl} alt={img.name} style={{ width: 110, height: 90, objectFit: "cover", borderRadius: 9, border: "1px solid var(--line)" }} />)}</div> : null}
           {m.imageSearchWidget ? <div style={{ marginTop: ".7rem", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "#fff" }}><div style={{ padding: ".45rem .65rem", fontSize: ".76rem", fontWeight: 800, borderBottom: "1px solid var(--line)" }}>Images trouvées par Google</div><iframe title="Images trouvées dans la recherche Google" srcDoc={m.imageSearchWidget} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" style={{ display: "block", width: "100%", height: 390, border: 0, background: "#fff" }} /></div> : null}
           {m.citations?.length ? <div style={{ display: "grid", gap: ".2rem", marginTop: ".6rem", fontSize: ".78rem" }}><strong>Sources consultées</strong>{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--flame)", overflowWrap: "anywhere" }}>{c.title}</a>)}</div> : null}
           {m.imageCandidates?.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", gap: ".5rem", marginTop: ".6rem" }}><strong style={{ gridColumn: "1 / -1" }}>Images trouvées — choisissez celle à importer</strong>{m.imageCandidates.map((candidate) => <div key={candidate.url} style={{ border: "1px solid var(--line)", borderRadius: 9, padding: ".35rem" }}><img src={candidate.url} alt={candidate.title} loading="lazy" style={{ width: "100%", height: 95, objectFit: "cover", borderRadius: 6 }} /><small>{candidate.title}</small><button type="button" className="btn btn-light btn-sm" disabled={imageImportBusy} onClick={() => void importCandidate(candidate.url)}>{imageImportBusy ? "Import…" : "Utiliser cette image"}</button></div>)}</div> : null}
-          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speechPlaying && !speechPaused ? stopSpeech() : speakText(m.content)}>{speechPlaying && !speechPaused ? <Square size={14} fill="currentColor"/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button></>}</div>
+          <div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editChatMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={chatBusy} onClick={() => void retryChatMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={playback.stateOf(`m${i}`) === "playing" ? "Mettre en pause" : playback.stateOf(`m${i}`) === "paused" ? "Reprendre la lecture" : "Écouter"} aria-label={playback.stateOf(`m${i}`) === "playing" ? "Mettre la lecture en pause" : playback.stateOf(`m${i}`) === "paused" ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => playback.toggle(`m${i}`, m.content)}>{playback.stateOf(`m${i}`) === "playing" ? <Square size={14} fill="#111" color="#111"/> : playback.stateOf(`m${i}`) === "paused" ? <Play size={14}/> : <Volume2 size={14}/>}</button>{playback.stateOf(`m${i}`) !== "idle" && <button type="button" title="Arrêter la lecture" aria-label="Arrêter complètement la lecture" onClick={playback.stop}><X size={14}/></button>}</>}</div>
         </div>)}
         {chatBusy && <p className="muted">Gemini prépare sa réponse…</p>}
       </div>
@@ -368,7 +267,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
           <button className="btn btn-primary" disabled={chatBusy || (!chatInput.trim() && !pendingImages.length)}>{chatBusy ? "Envoi…" : "Envoyer"}</button>
           {chatMessages.length > 0 && <button type="button" className="btn btn-light btn-sm" disabled={chatBusy} onClick={() => { setChatMessages([]); setChatError(""); }}>Nouvelle discussion</button>}
         </div>
-        <small className="muted">Images JPG, PNG ou WebP · 1,4 Mo maximum chacune · 2 images par message. La recherche peut dépendre des droits et quotas de votre compte Google AI.</small>
+        <small className="muted">Images JPG, PNG ou WebP · 1,4 Mo maximum chacune · 2 images par message. La recherche web utilise le quota Gemini ; pour trouver des photos, utilisez plutôt « Rechercher des images pour ce plat ».</small>
       </form>
     </section> : workspace === "edit" ? <>
       <section className="panel" style={{ display: "grid", gap: ".65rem" }}>
@@ -384,7 +283,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         <button type="button" className="btn btn-primary" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void modifyExistingDish()}>{editBusy ? "Préparation de l’aperçu…" : "Préparer l’aperçu des retouches"}</button>
         <button type="button" className="btn btn-light" disabled={editBusy || !editProductId || editInstruction.trim().length < 4} onClick={() => void diagnoseExistingDish()}>{editBusy ? "Analyse…" : "Analyser sans modifier"}</button>
         {editDiagnosis && <div style={{ padding: ".8rem", border: "1px solid var(--line)", borderRadius: 10, whiteSpace: "pre-wrap" }}><strong>Diagnostic — aucune modification effectuée</strong><p style={{ marginBottom: 0 }}>{editDiagnosis}</p></div>}
-        <button type="button" className="btn btn-light btn-sm" disabled={!editProductId} onClick={() => { setImageTargetProductId(editProductId); setSearchEnabled(true); setChatInput(`Recherche plusieurs images réutilisables correspondant exactement au plat « ${existingProducts.find((item) => item.id === editProductId)?.name || "sélectionné"} » afin que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher une image pour ce plat</button>
+        <button type="button" className="btn btn-light btn-sm" disabled={!editProductId} onClick={() => setFinderFor({ query: existingProducts.find((item) => item.id === editProductId)?.name || "", productId: editProductId, index: 0 })}>Rechercher des images pour ce plat</button>
         {pendingExistingImageUrl && <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: ".7rem", display: "grid", gap: ".5rem" }}>
           <strong>Aperçu de la nouvelle image principale</strong><img src={pendingExistingImageUrl} alt="Nouvelle image proposée" style={{ width: 180, height: 130, objectFit: "cover", borderRadius: 8 }} />
           <p className="muted" style={{ margin: 0 }}>L'image actuelle sera déplacée dans la galerie. Les autres photos seront conservées.</p>
@@ -393,12 +292,22 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         {editPreview && <div style={{ marginTop: ".8rem", padding: ".9rem", border: "1px solid var(--line)", borderRadius: 12, display: "grid", gap: ".6rem" }}>
           <h3 style={{ margin: 0 }}>Aperçu des modifications — {editPreview.name}</h3>
           <p className="muted" style={{ margin: 0 }}>Rien n'est encore enregistré. Vérifiez chaque ancienne et nouvelle valeur avant de confirmer.</p>
-          {editPreview.changedFields.map((field) => <div key={field} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".5rem" }}>
-            <div><strong>Avant · {field}</strong><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--surface)", padding: ".6rem", borderRadius: 8 }}>{JSON.stringify(editPreview.before[field], null, 2) ?? "null"}</pre></div>
-            <div><strong>Après · {field}</strong><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--surface)", padding: ".6rem", borderRadius: 8 }}>{JSON.stringify(editPreview.after[field], null, 2) ?? "null"}</pre></div>
-          </div>)}
+          {editPreview.changes.map((c) => {
+            const text = (v: unknown) => typeof v === "string" ? v : v === null || v === undefined || (Array.isArray(v) && !v.length) ? "—" : null;
+            const on = editFields.includes(c.field);
+            const tone = c.status === "added" ? { bg: "#dcfce7", fg: "#166534", t: "Ajouté" } : c.status === "removed" ? { bg: "#fee2e2", fg: "#991b1b", t: "Supprimé" } : { bg: "#fef3c7", fg: "#92400e", t: "Modifié" };
+            return <div key={c.field} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: ".7rem", display: "grid", gap: ".5rem", opacity: on ? 1 : .55 }}>
+              <label style={{ display: "flex", gap: ".5rem", alignItems: "center", margin: 0 }}><input type="checkbox" checked={on} onChange={(e) => setEditFields((cur) => e.target.checked ? [...cur, c.field] : cur.filter((f) => f !== c.field))} /><strong>{c.label}</strong><span style={{ background: tone.bg, color: tone.fg, borderRadius: 999, padding: ".1rem .6rem", fontSize: ".75rem", fontWeight: 800 }}>{tone.t}</span><small className="muted">{on ? "sera enregistré" : "ignoré"}</small></label>
+              {c.details.length > 0 && <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: ".86rem" }}>{c.details.map((x, k) => <li key={k}>{x}</li>)}</ul>}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: ".5rem" }}>
+                <div><strong>Ancienne version</strong><div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "#fff5f5", padding: ".6rem", borderRadius: 8, fontSize: ".88rem" }}>{text(c.before) ?? <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: ".78rem" }}>{JSON.stringify(c.before, null, 1)}</pre>}</div></div>
+                <div><strong>Nouvelle version</strong><div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "#f0fdf4", padding: ".6rem", borderRadius: 8, fontSize: ".88rem" }}>{text(c.after) ?? <pre style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: ".78rem" }}>{JSON.stringify(c.after, null, 1)}</pre>}</div></div>
+              </div>
+            </div>;
+          })}
+          <p style={{ margin: 0, fontSize: ".85rem" }}><strong>Conservés tels quels :</strong> {editPreview.kept.join(" · ")}.</p>
           <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-primary" disabled={editBusy} onClick={() => void confirmExistingDishUpdate()}>{editBusy ? "Enregistrement…" : "Confirmer et enregistrer"}</button>
+            <button type="button" className="btn btn-primary" disabled={editBusy || editFields.length === 0} onClick={() => void confirmExistingDishUpdate()}>{editBusy ? "Enregistrement…" : "Confirmer et enregistrer"}</button>
             <button type="button" className="btn btn-light" disabled={editBusy} onClick={() => setEditPreview(null)}>Annuler l'aperçu</button>
           </div>
         </div>}
@@ -429,7 +338,7 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         <h2 style={{ marginTop: 0 }}>Récapitulatif avant création</h2>
         <p className="muted">Vérifiez les informations reconnues. Vous pouvez choisir ou importer une image principale pour chaque brouillon ; les vidéos pourront être ajoutées ensuite.</p>
         {result.dishes.map((d, i) => <article key={i} style={{ padding: ".8rem 0", borderBottom: "1px solid var(--line)" }}>
-          <h3 style={{ margin: "0 0 .4rem" }}>{d.name || "Brouillon sans nom"}</h3><p style={{ margin: ".2rem 0" }}>{String(d.form.description || "Description non fournie")}</p><label>Image principale du plat</label><ImageUploader value={typeof d.form.main === "string" && d.form.main ? [d.form.main] : []} onChange={(urls) => setDraftImage(i, urls)} max={1} /><button type="button" className="btn btn-light btn-sm" onClick={() => { setImageTargetProductId(""); setImageTargetIndex(i); setSearchEnabled(true); setChatInput(`Recherche des images réutilisables qui correspondent exactement au plat « ${d.name} ». Présente plusieurs photos possibles pour que je puisse en choisir une.`); setWorkspace("chat"); }}>Rechercher des images pour ce plat</button>
+          <h3 style={{ margin: "0 0 .4rem" }}>{d.name || "Brouillon sans nom"}</h3><p style={{ margin: ".2rem 0" }}>{String(d.form.description || "Description non fournie")}</p><label>Image principale du plat</label><ImageUploader value={typeof d.form.main === "string" && d.form.main ? [d.form.main] : []} onChange={(urls) => setDraftImage(i, urls)} max={1} /><button type="button" className="btn btn-light btn-sm" onClick={() => setFinderFor({ query: d.name, productId: "", index: i })}>Rechercher des images pour ce plat</button>
           <small className="muted">Spécialités : {d.categories?.join(", ") || "à compléter"} · Prix : {String(d.form.priceMin || "à compléter")}{d.form.priceMax ? ` à ${String(d.form.priceMax)} FCFA` : ""} · Variantes : {Array.isArray(d.form.variants) ? d.form.variants.length : 0} · Sauces : {Array.isArray(d.form.sauces) ? d.form.sauces.length : 0} · Accompagnements : {Array.isArray(d.form.extras) ? d.form.extras.length : 0}</small>
           {Array.isArray(d.form.variants) && d.form.variants.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Variantes :</strong> {(d.form.variants as { label?: string; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.priceMin ?? "prix à compléter"}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA)`).join(" · ")}</p>}
           {Array.isArray(d.form.sauces) && d.form.sauces.length > 0 && <p style={{ margin: ".35rem 0", fontSize: ".82rem" }}><strong>Sauces :</strong> {(d.form.sauces as { label?: string; free?: boolean; priceMin?: number | null; priceMax?: number | null }[]).map((v) => `${v.label || "Sans nom"} (${v.free === true ? "gratuite" : v.priceMin === null || v.priceMin === undefined ? "prix à compléter" : `${v.priceMin}${v.priceMax !== null && v.priceMax !== undefined ? `–${v.priceMax}` : ""} FCFA`})`).join(" · ")}</p>}
@@ -443,5 +352,6 @@ export function AssistantDishCreator({ initialStatus }: { initialStatus: Status 
         <button type="button" className="btn btn-primary" disabled={busy || result.questions.length > 0} onClick={createDrafts}>{busy ? "Création…" : `Créer ${result.dishes.length} brouillon(s)`}</button>
       </section>}
     </>}
+    {finderFor && <ImageFinder initialQuery={finderFor.query} busy={imageImportBusy} onClose={() => setFinderFor(null)} onPick={(url) => { const t = { productId: finderFor.productId, index: finderFor.index }; setFinderFor(null); void importCandidate(url, t); }} />}
   </div>;
 }

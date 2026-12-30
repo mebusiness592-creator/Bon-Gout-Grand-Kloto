@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   try {
     await consumeAiQuota("admin", g.user.id, settings.ai);
     if (parsed.data.search) {
-      const result = await generateSearchResponse({ prompt: `${SYSTEM}\n\nPoursuis cette conversation. Effectue une recherche web et une recherche d'images pertinentes pour le dernier message. Réponds avec des informations vérifiables, indique les limites éventuelles et ne prétends pas que les images trouvées appartiennent au restaurant.\n\nHISTORIQUE :\n${transcript}`, images });
+      const result = await generateSearchResponse({ preferredModel: settings.ai.preferredModel, prompt: `${SYSTEM}\n\nPoursuis cette conversation. Effectue une recherche web pour le dernier message. Réponds avec des informations vérifiables, cite uniquement ce que les sources confirment, indique les limites éventuelles et les prix seulement comme repères indicatifs datés.\n\nHISTORIQUE :\n${transcript}`, images });
       return json(result);
     }
     const prompt = `Poursuis cette conversation en tenant compte de l'historique :\n\n${transcript}\n\nRéponds au dernier message de l'administrateur. Si une image est jointe au dernier message, analyse-la visuellement et distingue ce qui est visible de ce qui est incertain.`;

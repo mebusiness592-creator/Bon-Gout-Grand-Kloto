@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Bot, ImagePlus, Mic, Send, X, Search, Copy, Pencil, RotateCcw, Volume2, Play, Square } from "lucide-react";
+import { useDictation, useSpeechPlayback } from "@/lib/voice";
 
 type ImageData = { mimeType: "image/jpeg" | "image/png" | "image/webp"; data: string; preview: string; name: string };
 type Citation = { title: string; url: string };
 type Message = { role: "user" | "assistant"; content: string; images?: ImageData[]; imageSearchWidget?: string; citations?: Citation[] };
-type SpeechLike = { lang: string; interimResults: boolean; continuous?: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; isFinal?: boolean }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
 
 
 function formatInline(value: string) {
@@ -77,23 +77,18 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
   const [images, setImages] = useState<ImageData[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [listening, setListening] = useState(false);
+  const inputRef = useRef("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
-  const speechRef = useRef<SpeechLike | null>(null);
-  const keepListening = useRef(false);
-  const finalSpeechCount = useRef(0);
-  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [speechPlaying, setSpeechPlaying] = useState(false);
-  const [speechPaused, setSpeechPaused] = useState(false);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const [floatPosition, setFloatPosition] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
   const draggedRef = useRef(false);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, busy, open]);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error]);
-  useEffect(() => () => { keepListening.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current); speechRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => { inputRef.current = input; }, [input]);
+  const { listening, toggle: voice } = useDictation({ getText: () => inputRef.current, setText: setInput, onError: setError });
+  const playback = useSpeechPlayback(setError);
   useEffect(() => {
     if (fullPage) return;
     const move = (event: PointerEvent) => {
@@ -113,90 +108,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     dragRef.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top };
   }
 
-  function voice() {
-    if (listening) {
-      keepListening.current = false;
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      speechRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const w = window as Window & { SpeechRecognition?: new () => SpeechLike; webkitSpeechRecognition?: new () => SpeechLike };
-    const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Speech) { setError("La dictée vocale n'est pas prise en charge par ce navigateur. Vous pouvez écrire votre question."); return; }
-    const rec = new Speech();
-    const baseText = input.trim();
-    let lastTranscript = "";
-    let restartTimer: number | null = null;
-    rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = true;
-    keepListening.current = true; finalSpeechCount.current = 0;
-    const stopAfterSilence = () => {
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      silenceTimer.current = setTimeout(() => {
-        keepListening.current = false;
-        if (restartTimer) clearTimeout(restartTimer);
-        rec.stop(); setListening(false);
-      }, 3000);
-    };
-    rec.onresult = (event) => {
-      const results = Array.from(event.results);
-      lastTranscript = results.map((item) => item[0]?.transcript || "").join(" ").trim();
-      finalSpeechCount.current = results.filter((item) => item[0]?.isFinal).length;
-      if (lastTranscript) setInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
-      stopAfterSilence();
-    };
-    rec.onerror = () => {
-      if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      keepListening.current = false;
-      setError("La reconnaissance vocale n'a pas abouti. Vérifiez l'autorisation du microphone et réessayez.");
-      setListening(false);
-    };
-    rec.onend = () => {
-      if (keepListening.current) {
-        if (lastTranscript) setInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
-        restartTimer = window.setTimeout(() => {
-          if (keepListening.current && speechRef.current === rec) {
-            try { rec.start(); } catch {
-              keepListening.current = false;
-              if (silenceTimer.current) clearTimeout(silenceTimer.current);
-              setListening(false);
-              setError("La dictée s'est interrompue. Le texte déjà reconnu a été conservé.");
-            }
-          }
-        }, 250);
-      } else {
-        if (silenceTimer.current) clearTimeout(silenceTimer.current);
-        setListening(false); speechRef.current = null;
-        if (lastTranscript) setInput(`${baseText}${baseText ? " " : ""}${lastTranscript}`);
-      }
-    };
-    speechRef.current = rec; setError(""); setListening(true); stopAfterSilence();
-    try { rec.start(); } catch {
-      keepListening.current = false; if (silenceTimer.current) clearTimeout(silenceTimer.current);
-      setListening(false); setError("Impossible de démarrer le microphone. Vérifiez son autorisation dans le navigateur.");
-    }
-  }
-
   function copyText(value: string) { void navigator.clipboard?.writeText(value).catch(() => setError("Copie impossible dans ce navigateur.")); }
-  function speakText(value: string) {
-    if (!("speechSynthesis" in window)) { setError("La lecture vocale n'est pas disponible dans ce navigateur."); return; }
-    if (utteranceRef.current?.text === value && window.speechSynthesis.paused) {
-      window.speechSynthesis.resume(); setSpeechPaused(false); setSpeechPlaying(true); return;
-    }
-    if (utteranceRef.current?.text === value && window.speechSynthesis.speaking) {
-      window.speechSynthesis.pause(); setSpeechPaused(true); return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(value); utterance.lang = "fr-FR";
-    utterance.onstart = () => { setSpeechPlaying(true); setSpeechPaused(false); };
-    utterance.onend = utterance.onerror = () => { setSpeechPlaying(false); setSpeechPaused(false); utteranceRef.current = null; };
-    utteranceRef.current = utterance; window.speechSynthesis.speak(utterance);
-  }
-  function stopSpeech() {
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    utteranceRef.current = null; setSpeechPlaying(false); setSpeechPaused(false);
-  }
-
   async function addFiles(files: FileList | null) {
     if (!files) return;
     const added: ImageData[] = [];
@@ -237,7 +149,7 @@ export function SiteAssistant({ fullPage = false }: { fullPage?: boolean }) {
     <header className="site-ai-head"><div><strong>Assistant Bon Goût</strong><small>Questions, menu et renseignements</small></div>{!fullPage && <button type="button" aria-label="Fermer l'assistant" onClick={() => { setOpen(false); setMessages([]); setImages([]); setInput(""); setError(""); }}><X size={19}/></button>}</header>
     <div className="site-ai-messages" ref={scrollRef} aria-live="polite">
       {!messages.length && <div className="site-ai-welcome"><Bot size={25}/><strong>Bonjour ! Comment puis-je vous aider ?</strong><p>Demandez les plats disponibles, leurs prix, les options ou comment commander.</p></div>}
-      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}<div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={busy} onClick={() => void retryMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Écouter"} aria-label={speechPlaying && !speechPaused ? "Arrêter la lecture" : speechPaused ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => speechPlaying && !speechPaused ? stopSpeech() : speakText(m.content)}>{speechPlaying && !speechPaused ? <Square size={14} fill="currentColor"/> : speechPaused ? <Play size={14}/> : <Volume2 size={14}/>}</button></>}</div></article>)}
+      {messages.map((m, i) => <article key={i} className={`site-ai-msg ${m.role}`}><b>{m.role === "user" ? "Vous" : "Bon Goût IA"}</b><RichMessage value={m.content} />{m.images?.length ? <div className="site-ai-images">{m.images.map((im) => <img key={im.name} src={im.preview} alt={im.name}/>)}</div> : null}{m.imageSearchWidget ? <iframe title="Images issues de la recherche" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={m.imageSearchWidget} /> : null}{m.citations?.length ? <div className="site-ai-citations">{m.citations.map((c) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer">{c.title}</a>)}</div> : null}<div className="site-ai-message-tools"><button type="button" title="Copier" aria-label="Copier le message" onClick={() => copyText(m.content)}><Copy size={14}/></button>{m.role === "user" ? <><button type="button" title="Modifier" aria-label="Modifier le message" onClick={() => editMessage(i)}><Pencil size={14}/></button><button type="button" title="Réessayer" aria-label="Réessayer ce message" disabled={busy} onClick={() => void retryMessage(i)}><RotateCcw size={14}/></button></> : <><button type="button" title={playback.stateOf(`m${i}`) === "playing" ? "Mettre en pause" : playback.stateOf(`m${i}`) === "paused" ? "Reprendre la lecture" : "Écouter"} aria-label={playback.stateOf(`m${i}`) === "playing" ? "Mettre la lecture en pause" : playback.stateOf(`m${i}`) === "paused" ? "Reprendre la lecture" : "Lire la réponse à voix haute"} onClick={() => playback.toggle(`m${i}`, m.content)}>{playback.stateOf(`m${i}`) === "playing" ? <Square size={14} fill="#111" color="#111"/> : playback.stateOf(`m${i}`) === "paused" ? <Play size={14}/> : <Volume2 size={14}/>}</button>{playback.stateOf(`m${i}`) !== "idle" && <button type="button" title="Arrêter la lecture" aria-label="Arrêter complètement la lecture" onClick={playback.stop}><X size={14}/></button>}</>}</div></article>)}
       {busy && <p className="muted">Je prépare ma réponse…</p>}
     </div>
     {error && <div ref={errorRef} className="err" role="alert">{error}</div>}
