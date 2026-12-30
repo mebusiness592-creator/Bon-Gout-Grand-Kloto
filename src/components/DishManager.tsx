@@ -114,7 +114,7 @@ function ItemsEditor({ mode, items, onChange, addLabel, mandatoryEnabled = false
               {Boolean(it.portionFormatsEnabled || it.portionFormats?.length) && <div style={{ display: "grid", gap: ".4rem", marginTop: ".5rem" }}>{(it.portionFormats || []).map((fmt, fi) => <div className="dgrid two" key={fmt.id}>
                 <input aria-label="Nom du format" placeholder="Nom du format" value={fmt.name} onChange={(e) => set(i, { portionFormats: it.portionFormats!.map((x, k) => k === fi ? { ...x, name: e.target.value } : x) })} />
                 <div style={{ display: "flex", gap: ".35rem" }}><input aria-label="Prix du format" type="text" inputMode="numeric" pattern="[0-9]*" className="portion-price-input" value={fmt.price ?? ""} onChange={(e) => set(i, { portionFormats: it.portionFormats!.map((x, k) => k === fi ? { ...x, price: (e.target.value === "" ? null : Number(e.target.value)) as unknown as number } : x) })} /><button type="button" className="btn btn-sm btn-danger" onClick={() => set(i, { portionFormats: it.portionFormats!.filter((_, k) => k !== fi) })}>×</button></div>
-              </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set(i, { portionFormats: [...(it.portionFormats || []), { id: newId(), name: "", price: null }] })}>Ajouter un format</button></div>}
+              </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set(i, { portionFormats: [...(it.portionFormats || []), { id: newId(), name: "", price: null as unknown as number }] })}>Ajouter un format</button></div>}
             </div>}
           </div>);
       })}
@@ -308,7 +308,7 @@ export function DishManager({ items, categories }: { items: Product[]; categorie
                 {f.portionFormatsEnabled && <div style={{ display: "grid", gap: ".4rem", marginTop: ".55rem" }}>{f.portionFormats.map((fmt, i) => <div className="dgrid two" key={fmt.id}>
                   <input placeholder="Nom du format" value={fmt.name} onChange={(e) => set({ portionFormats: f.portionFormats.map((x, k) => k === i ? { ...x, name: e.target.value } : x) })} />
                   <div style={{ display: "flex", gap: ".35rem" }}><input type="text" inputMode="numeric" pattern="[0-9]*" className="portion-price-input" aria-label="Prix du format" value={fmt.price ?? ""} onChange={(e) => set({ portionFormats: f.portionFormats.map((x, k) => k === i ? { ...x, price: (e.target.value === "" ? null : Number(e.target.value)) as unknown as number } : x) })} /><button type="button" className="btn btn-sm btn-danger" onClick={() => set({ portionFormats: f.portionFormats.filter((_, k) => k !== i) })}>×</button></div>
-                </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set({ portionFormats: [...f.portionFormats, { id: newId(), name: "", price: null }] })}>Ajouter un format</button></div>}
+                </div>)}<button type="button" className="btn btn-sm btn-light" onClick={() => set({ portionFormats: [...f.portionFormats, { id: newId(), name: "", price: null as unknown as number }] })}>Ajouter un format</button></div>}
               </div>}
               <Section n={4} force={errSec === 4 ? errTick : 0} title="Sauces" hint="Autant de sauces que vous voulez — le client peut en choisir plusieurs" count={f.sauces.length} open={f.sauces.length > 0}>
                 <GroupRules idp="gs" multi={f.sMulti} req={f.sReq} onMulti={(v) => set({ sMulti: v })} onReq={(v) => set({ sReq: v })} />
